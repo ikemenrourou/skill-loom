@@ -2,26 +2,19 @@
 
 一个 Windows 桌面工具，用来查看、整理和部署本机各编码 Agent 的全局技能（Agent Skills）。
 
-> 非 CC Switch 官方项目。当前为预发布版，仅支持 Windows x64，需要 WebView2。
+> 非 CC Switch 官方项目。当前为预发布版，仅支持 Windows x64，需要 WebView2。默认深色主题，可在设置中切换浅色或跟随系统。
 
 ## 界面预览
 
-![技能库：Agent 部署矩阵与中英文技能说明](docs/screenshots/library.png)
+![深色技能库：Agent 部署矩阵与展开的技能详情](docs/screenshots/library.png)
 
-![技能市场：热门仓库与多榜单](docs/screenshots/market.png)
-
-<details>
-<summary>深色主题</summary>
-
-![深色主题的技能库](docs/screenshots/library-dark.png)
-
-</details>
+![深色技能市场：热门仓库与多榜单](docs/screenshots/market.png)
 
 > 以上截图使用演示数据。
 
 ## 下载
 
-- 桌面应用：发布页下载 `Skill-Loom-v0.3.0-windows-x64.zip`，解压后运行 `skill-loom.exe`。
+- 桌面应用：发布页下载 `Skill-Loom-v0.3.1-windows-x64.zip`，解压后运行 `skill-loom.exe`。
 - 命令行 / Agent 入口：同一压缩包中的 `skillsmgr.exe`。
 
 ## 它能做什么

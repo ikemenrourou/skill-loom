@@ -1,6 +1,6 @@
 [package]
 name = "skills-manager"
-version = "0.3.0"
+version = "0.3.1"
 description = "Skill Loom - 全局技能管理器"
 edition = "2024"
 default-run = "skill-loom"

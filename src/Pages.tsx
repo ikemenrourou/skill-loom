@@ -61,8 +61,7 @@ export function Settings({
                     document.querySelector<HTMLMetaElement>('meta[name=color-scheme]')!.content = id;
                     setTheme(id);
                     try {
-                      if (id === 'light dark') localStorage.removeItem('scheme');
-                      else localStorage.setItem('scheme', id);
+                      localStorage.setItem('scheme', id === 'light dark' ? 'system' : id);
                     } catch {
                       notify('无法持久保存主题');
                     }
