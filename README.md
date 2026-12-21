@@ -4,6 +4,21 @@
 
 > 非 CC Switch 官方项目。当前为预发布版，仅支持 Windows x64，需要 WebView2。
 
+## 界面预览
+
+![技能库：Agent 部署矩阵与中英文技能说明](docs/screenshots/library.png)
+
+![技能市场：热门仓库与多榜单](docs/screenshots/market.png)
+
+<details>
+<summary>深色主题</summary>
+
+![深色主题的技能库](docs/screenshots/library-dark.png)
+
+</details>
+
+> 以上截图使用演示数据。
+
 ## 下载
 
 - 桌面应用：发布页下载 `Skill-Loom-v0.3.0-windows-x64.zip`，解压后运行 `skill-loom.exe`。
