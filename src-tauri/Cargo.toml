@@ -1,0 +1,38 @@
+[package]
+name = "skills-manager"
+version = "0.3.0"
+description = "Skill Loom - 全局技能管理器"
+edition = "2024"
+default-run = "skill-loom"
+
+[[bin]]
+name = "skill-loom"
+path = "src/main.rs"
+
+[lib]
+name = "skills_manager_lib"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+anyhow = "1"
+rusqlite = { version = "0.31", features = ["bundled"] }
+sha2 = "0.10"
+sha1 = "0.10"
+tempfile = "3.20"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "native-tls"] }
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
+
+[target.'cfg(windows)'.dependencies]
+junction = "1"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
