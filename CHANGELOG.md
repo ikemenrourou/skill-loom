@@ -1,5 +1,12 @@
 # 更新日志
 
+## v0.3.5 — 2026-12-23 · 预发布更新
+
+- 技能市场新增「GitHub 新星」：发现近 180 天创建、带 skill 线索的 GitHub 仓库，按平均 Star/天排序；点开可列出仓库里的 SKILL.md 技能并安装。
+- 技能详情新增 GitHub 仓库健康度：Star/Fork、最近推送、是否归档，以及安装量相对 Star 异常偏高的提醒（24 小时缓存）。
+- CLI 新增 `--limit N`（适用于 list / search / board / github-board），并新增 `github-board`、`github-repo owner/repo`、`github-skills owner/repo`。
+- 更新配套 `skill-loom` Skill：补充近期榜单、GitHub 新星、移除/重同步与 `--limit` 用法。
+
 ## v0.3.4 — 2026-12-23 · 预发布更新
 
 - 技能市场默认展示「近期热门」（最近 4 周新增安装量），新增「飙升榜」（本周新增相对前 4 周平均增幅），并提供最近 8 周安装量迷你趋势图。

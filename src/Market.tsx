@@ -18,6 +18,7 @@ import { Publisher } from './Identity';
 const views = {
   weeks: '近期热门',
   rising: '飙升榜',
+  github: 'GitHub 新星',
   trending: '24 小时趋势',
   hot: '小时热度',
   repos: '热门仓库',
@@ -33,7 +34,27 @@ type Row = Hit & {
 };
 type Board = { items: Row[]; fetched: number; sample: number; warning?: string };
 type Repository = { source: string; skills: Row[]; count: number };
+type GhRepo = {
+  source: string;
+  name: string;
+  description: string;
+  stars: number;
+  forks: number;
+  created: number;
+  pushed: number;
+  archived: boolean;
+  topics: string[];
+  velocity: number;
+  ageDays: number;
+  warning?: string;
+};
+type GhBoard = { items: GhRepo[]; fetched: number; cached?: boolean; warning?: string };
+type GhSkill = { skillId: string; name: string; description: string; folder: string };
 const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 });
+const fmtDate = (ts: number) =>
+  ts > 0
+    ? new Date(ts * 1000).toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
+    : '未知';
 function Spark({ weeks }: { weeks?: number[] | null }) {
   if (!weeks?.length) return null;
   const max = Math.max(...weeks, 1);
@@ -74,6 +95,11 @@ export function Market({
   const [term, setTerm] = useState('');
   const [view, setView] = useState<View>('weeks');
   const [board, setBoard] = useState<Board>();
+  const [ghBoard, setGhBoard] = useState<GhBoard>();
+  const [ghRepo, setGhRepo] = useState<GhRepo>();
+  const [ghSkills, setGhSkills] = useState<GhSkill[]>();
+  const [ghBusy, setGhBusy] = useState(false);
+  const [ghError, setGhError] = useState('');
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
@@ -87,30 +113,37 @@ export function Market({
     setError('');
     setLimit(24);
     setBoard(undefined);
-    const fetch = term
-      ? api<Row[]>({ op: 'search', query: term }).then((items) => ({ items, fetched: 0, sample: items.length }))
-      : api<Board>({
-          op: 'board',
-          scope: view === 'repos' ? 'weeks' : view,
-          query: force ? 'refresh' : '',
-        });
-    fetch
-      .then((result) => {
-        if (!alive) return;
-        setBoard(result);
-        if (!term && ['all', 'weeks', 'repos', 'rising'].includes(view)) loaded();
-      })
-      .catch((e) => {
+    setGhBoard(undefined);
+    (async () => {
+      try {
+        if (term) {
+          const items = await api<Row[]>({ op: 'search', query: term });
+          if (alive) setBoard({ items, fetched: 0, sample: items.length });
+        } else if (view === 'github') {
+          const result = await api<GhBoard>({ op: 'github-board', query: force ? 'refresh' : '' });
+          if (alive) setGhBoard(result);
+        } else {
+          const result = await api<Board>({
+            op: 'board',
+            scope: view === 'repos' ? 'weeks' : view,
+            query: force ? 'refresh' : '',
+          });
+          if (!alive) return;
+          setBoard(result);
+          if (['all', 'weeks', 'repos', 'rising'].includes(view)) loaded();
+        }
+      } catch (e) {
         if (alive) setError(String(e));
-      })
-      .finally(() => {
+      } finally {
         if (alive) setBusy(false);
-      });
+      }
+    })();
     return () => {
       alive = false;
     };
   }, [view, term, revision]);
   const groups = !term && view === 'repos';
+  const githubView = !term && view === 'github';
   const entries = board?.items ?? [];
   const repos = groups ? reposFor(entries) : [];
   const local = (hit: Row) =>
@@ -119,6 +152,21 @@ export function Market({
     setRepo(undefined);
     start({ op: 'install', source, keys });
   };
+  const openGithub = async (repoInfo: GhRepo) => {
+    setGhRepo(repoInfo);
+    setGhSkills(undefined);
+    setGhError('');
+    setGhBusy(true);
+    try {
+      const result = await api<{ items: GhSkill[] }>({ op: 'github-skills', source: repoInfo.source });
+      setGhSkills(result.items);
+    } catch (e) {
+      setGhError(String(e));
+    } finally {
+      setGhBusy(false);
+    }
+  };
+  const meta = githubView ? ghBoard : board;
   const selectView = (v: View) => {
     setForce(false);
     setQuery('');
@@ -130,10 +178,12 @@ export function Market({
     setRevision((n) => n + 1);
   };
   const valid = repo?.skills.filter((h) => !local(h)).map((h) => h.skillId) ?? [];
-  const count = groups ? repos.length : entries.length;
+  const count = githubView ? (ghBoard?.items.length ?? 0) : groups ? repos.length : entries.length;
   const descriptions = {
     weeks: '按最近 4 个周数据点的安装量之和排序（约 4 周，不是精确的 30 天下载量）。',
     rising: '本周新增安装量相对前 4 周平均值的增幅；要求本周新增至少 1,000 次，同一仓库最多显示 2 项。',
+    github:
+      '近 180 天创建、带 skill 线索的 GitHub 仓库，按创建以来的平均 Star/天排序；点击仓库可查看其中的 SKILL.md 技能。不是 GitHub 官方 24 小时趋势。',
     trending: 'skills.sh 最近 24 小时趋势，按官方顺序展示。',
     hot: '最近一小时的安装量，以及与昨天同一小时相比的增量。',
     repos: '按最近 4 周新增安装量汇总仓库。只统计上榜项，不代表仓库全部技能。',
@@ -148,7 +198,7 @@ export function Market({
       <div className="view-heading">
         <div>
           <h1>技能市场</h1>
-          <span>skills.sh</span>
+          <span>skills.sh · GitHub</span>
         </div>
         <form
           onSubmit={(e) => {
@@ -209,18 +259,46 @@ export function Market({
         </div>
       ) : (
         <>
-          {board?.warning && <p className="banner">更新失败，正在显示上次的榜单。{board.warning}</p>}
-          {!term && board && (
+          {meta?.warning && <p className="banner">更新失败，正在显示上次的数据。{meta.warning}</p>}
+          {!term && meta && (
             <div className="board-meta">
               <span>{descriptions[view]}</span>
-              <span title={readable(board.fetched)}>
-                样本 {board.sample} 项 ·{' '}
-                {new Date(board.fetched * 1000).toLocaleTimeString('zh-CN', { hour12: false })}
+              <span title={readable(meta.fetched)}>
+                {githubView ? `共 ${ghBoard?.items.length ?? 0} 个仓库` : `样本 ${board?.sample ?? 0} 项`} ·{' '}
+                {new Date(meta.fetched * 1000).toLocaleTimeString('zh-CN', { hour12: false })}
               </span>
             </div>
           )}
           {!count ? (
             <div className="empty">没有匹配的结果，请换个关键词。</div>
+          ) : githubView ? (
+            <div className="repo-grid">
+              {(ghBoard?.items ?? []).slice(0, limit).map((g) => (
+                <button
+                  key={g.source}
+                  className="repo-entry github-entry"
+                  onClick={() => void openGithub(g)}
+                  title={g.source}
+                >
+                  <div>
+                    <Publisher owner={g.source.split('/')[0]} />
+                    <div>
+                      <strong>{g.source}</strong>
+                      <small>
+                        创建 {fmtDate(g.created)} · 最近推送 {fmtDate(g.pushed)}
+                      </small>
+                    </div>
+                  </div>
+                  <p>{g.description || '暂无说明'}</p>
+                  <div className="spread">
+                    <span title={`GitHub Star ${g.stars.toLocaleString()}`}>★ {compact.format(g.stars)}</span>
+                    <span title={`按创建 ${g.ageDays} 天计算的平均增长速度`}>
+                      ≈ {compact.format(Math.round(g.velocity))} Star/天 <ChevronRight size={14} />
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
           ) : groups ? (
             <div className="repo-grid">
               {repos.slice(0, limit).map((r) => (
@@ -382,6 +460,72 @@ export function Market({
               onClick={() => install(repo.source, picked)}
             >
               预览安装 {picked.length} 项
+            </button>
+          </div>
+        </Modal>
+      )}
+      {ghRepo && (
+        <Modal title={ghRepo.source} onClose={() => setGhRepo(undefined)}>
+          <div className="dialog-content">
+            <div className="spread">
+              <span>
+                ★ {ghRepo.stars.toLocaleString()} · Fork {ghRepo.forks.toLocaleString()}
+              </span>
+              <span>≈ {Math.round(ghRepo.velocity).toLocaleString()} Star/天</span>
+            </div>
+            <p className="note">
+              创建 {fmtDate(ghRepo.created)} · 最近推送 {fmtDate(ghRepo.pushed)}
+              {ghRepo.description ? ` · ${ghRepo.description}` : ''}
+            </p>
+            {ghRepo.warning && <p className="banner">{ghRepo.warning}</p>}
+            {ghBusy ? (
+              <div className="empty">
+                <LoaderCircle className="spin" />
+                正在读取仓库里的技能…
+              </div>
+            ) : ghError ? (
+              <div className="empty" role="alert">
+                无法读取：{ghError}
+              </div>
+            ) : !ghSkills?.length ? (
+              <div className="empty">这个仓库里没有找到 SKILL.md。</div>
+            ) : (
+              ghSkills.map((sk) => {
+                const existing = data.skills.find(
+                  (x) =>
+                    x.managed &&
+                    x.source.toLowerCase() === ghRepo.source.toLowerCase() &&
+                    x.directory.toLowerCase() === sk.skillId.toLowerCase(),
+                );
+                return (
+                  <div className="spread pick-row" key={sk.skillId}>
+                    <div>
+                      <strong>{sk.name}</strong>
+                      <small>{sk.description || sk.folder}</small>
+                    </div>
+                    {existing ? (
+                      <small>已安装</small>
+                    ) : (
+                      <button
+                        className="btn"
+                        onClick={() => {
+                          const source = ghRepo.source;
+                          setGhRepo(undefined);
+                          start({ op: 'install', source, keys: [sk.skillId] });
+                        }}
+                      >
+                        <ArrowDownToLine size={14} />
+                        安装
+                      </button>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+          <div className="dialog-actions">
+            <button className="btn" onClick={() => setGhRepo(undefined)}>
+              关闭
             </button>
           </div>
         </Modal>

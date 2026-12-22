@@ -13,6 +13,9 @@ const HELP: &str = r#"Skill Loom / skillsmgr
   ignore KEY... [--scope source] | restore KEY...
   search 关键词
   board [--scope all|weeks|rising|trending|hot]   热门榜单
+  github-board      GitHub 新星：近 180 天创建的 skill 仓库（按 Star/天）
+  github-repo owner/repo       查询仓库 Star、维护状态
+  github-skills owner/repo     列出仓库里的 SKILL.md 技能
   install owner/repo skill-id...
   packs | pack-save 包名 KEY... --agent pi,codex [--scope edit]
   pack-on 包名 | pack-off 包名 | pack-delete 包名
@@ -25,6 +28,7 @@ const HELP: &str = r#"Skill Loom / skillsmgr
   update KEY...   预览上游更新，追加 --apply <token> 才替换
   install-counts  补查未上榜技能的 skills.sh 安装量（缓存 24 小时）
   settings [--mode auto|symlink|copy] [--autosync true|false]
+  --limit N   截断 list / search / board / github-board 的返回条数
   request    从标准输入读一条完整 JSON 请求
 安装、导入、部署、停用、删除及同步默认仅预览；加 --apply <预览返回的 token> 才会执行。
 "#;
@@ -74,9 +78,15 @@ fn run() -> Result<i32> {
                 r.apply = true;
                 r.token = val()?
             }
+            "--limit" => r.limit = Some(val()?.parse()?),
             flag if flag.starts_with('-') => bail!("未知参数 {flag}"),
             _ if r.op == "search" => r.query = format!("{} {arg}", r.query).trim().into(),
-            _ if (r.op == "install" || r.op.starts_with("pack-")) && r.source.is_empty() => {
+            _ if (r.op == "install"
+                || r.op == "github-repo"
+                || r.op == "github-skills"
+                || r.op.starts_with("pack-"))
+                && r.source.is_empty() =>
+            {
                 r.source = arg
             }
             _ => r.keys.push(arg),

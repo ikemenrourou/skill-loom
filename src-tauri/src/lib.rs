@@ -1,4 +1,5 @@
 mod boards;
+mod github;
 mod inventory;
 mod manage;
 mod market;
@@ -31,15 +32,37 @@ pub struct Request {
     pub autosync: Option<bool>,
     pub token: String,
     pub apply: bool,
+    pub limit: Option<usize>,
 }
 
+fn limit_items(mut value: Value, limit: Option<usize>) -> Value {
+    if let Some(n) = limit
+        && let Some(items) = value.get_mut("items").and_then(Value::as_array_mut)
+    {
+        items.truncate(n);
+    }
+    value
+}
 fn dispatch_at(req: Request, home: &Path) -> Result<Value> {
     if req.op == "search" {
-        return Ok(json!(market::search(&req.query)?));
+        let mut items = market::search(&req.query)?;
+        if let Some(n) = req.limit {
+            items.truncate(n);
+        }
+        return Ok(json!(items));
     }
     let st = Store::open(home)?;
     if req.op == "board" {
-        return boards::board(&st.state, &req.scope, req.query == "refresh");
+        return Ok(limit_items(
+            boards::board(&st.state, &req.scope, req.query == "refresh")?,
+            req.limit,
+        ));
+    }
+    if matches!(
+        req.op.as_str(),
+        "github-board" | "github-repo" | "github-skills"
+    ) {
+        return Ok(limit_items(github::dispatch(&st, &req)?, req.limit));
     }
     if req.op == "packs" {
         return Ok(json!(packs::list(&st.state)?));
@@ -123,6 +146,9 @@ fn dispatch_at(req: Request, home: &Path) -> Result<Value> {
                         .iter()
                         .any(|v| v.to_lowercase().contains(&q)))
             });
+            if let Some(n) = req.limit {
+                snapshot.skills.truncate(n);
+            }
             Ok(serde_json::to_value(snapshot)?)
         }
         #[cfg(windows)]

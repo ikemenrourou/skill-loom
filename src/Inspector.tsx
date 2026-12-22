@@ -27,6 +27,17 @@ const statuses: Record<string, string> = {
   managed: '受管',
 };
 type TranslationField = 'name' | 'description' | 'body';
+type RepoHealth = {
+  source: string;
+  stars: number;
+  forks: number;
+  created: number;
+  pushed: number;
+  archived: boolean;
+  velocity: number;
+  ageDays: number;
+  warning?: string;
+};
 function Translation({
   skill,
   field,
@@ -144,6 +155,8 @@ export function Inspector({
   const [docZh, setDocZh] = useState(true);
   const [loading, setLoading] = useState(false);
   const [all, setAll] = useState(false);
+  const [gh, setGh] = useState<RepoHealth>();
+  const [ghError, setGhError] = useState('');
   const getDoc = async () => {
     setLoading(true);
     setError('');
@@ -162,6 +175,22 @@ export function Inspector({
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
   }, [close]);
+  useEffect(() => {
+    let alive = true;
+    setGh(undefined);
+    setGhError('');
+    if (!s.githubOwner || !s.source.includes('/')) return;
+    api<RepoHealth>({ op: 'github-repo', source: s.source })
+      .then((result) => {
+        if (alive) setGh(result);
+      })
+      .catch((e) => {
+        if (alive) setGhError(String(e));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [s.key, s.source, s.githubOwner]);
   const related = data.skills.filter(
     (other) => other.key !== s.key && other.directory.toLowerCase() === s.directory.toLowerCase(),
   );
@@ -311,6 +340,36 @@ export function Inspector({
               <span>更新时间</span>
               {readable(s.updated)}
             </div>
+          </>
+        )}
+        {s.githubOwner && s.source.includes('/') && (
+          <>
+            <h3>GitHub 仓库</h3>
+            {gh ? (
+              <>
+                <div className="spread detail-time">
+                  <span>Star / Fork</span>
+                  <span>
+                    ★ {gh.stars.toLocaleString()} · {gh.forks.toLocaleString()}
+                  </span>
+                </div>
+                <div className="spread detail-time">
+                  <span>最近推送</span>
+                  {readable(gh.pushed)}
+                </div>
+                {gh.archived && <p className="note">仓库已归档，可能不再维护。</p>}
+                {s.marketInstalls != null &&
+                  s.marketInstalls >= 10000 &&
+                  s.marketInstalls > Math.max(1, gh.stars) * 200 && (
+                    <p className="note">安装量相对 GitHub Star 异常偏高，建议核实来源。</p>
+                  )}
+                {gh.warning && <p className="note">{gh.warning}</p>}
+              </>
+            ) : ghError ? (
+              <p className="note muted">无法读取 GitHub 仓库信息：{ghError}</p>
+            ) : (
+              <p className="note muted">正在读取 GitHub 仓库信息…</p>
+            )}
           </>
         )}
         <h3>{s.managed ? '中央库路径' : '实际来源'}</h3>
