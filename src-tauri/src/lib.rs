@@ -208,6 +208,7 @@ fn dispatch_at(req: Request, home: &Path) -> Result<Value> {
             tx.commit()?;
             Ok(json!({"ok":true}))
         }
+        "install-counts" => boards::resolve_counts(&st, &snapshot),
         "check-updates" => manage::upstream::check(&st, &snapshot, &req),
         "update" => manage::upstream::run(&st, &snapshot, &req),
         "resync" | "remove" => manage::run(&st, &snapshot, &req),

@@ -106,6 +106,92 @@ pub fn board(db: &Connection, scope: &str, force: bool) -> Result<Value> {
     let entries:Vec<_>=items.iter().map(|r|json!({"source":r.source,"skillId":r.skill_id,"name":r.name,"nameZh":names.get(&r.name.to_lowercase()),"installs":if scope=="weeks"{recent(r).unwrap_or(0)}else{r.installs},"change":r.change})).collect();
     Ok(json!({"items":entries,"fetched":at,"warning":warning,"sample":sample}))
 }
+pub fn cached_counts(db: &Connection) -> Result<HashMap<String, Option<u64>>> {
+    let mut map = HashMap::new();
+    let mut q = db.prepare("SELECT key,installs FROM market_counts")?;
+    let rows = q.query_map([], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?))
+    })?;
+    for row in rows {
+        let (key, installs) = row?;
+        map.insert(key, installs.and_then(|v| u64::try_from(v).ok()));
+    }
+    Ok(map)
+}
+/// Fill install counts for sourced skills that are not in the cached global
+/// board. Only exact source + skill-id matches from the public search API are
+/// accepted. Both hits and misses are cached; network failures are not.
+pub fn resolve_counts(
+    st: &crate::storage::Store,
+    snap: &crate::inventory::Snapshot,
+) -> Result<Value> {
+    let collect = |db: &Connection| -> Result<Vec<(String, String, String)>> {
+        let top = totals(db)?;
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for s in &snap.skills {
+            if s.github_owner.is_none() || !market::valid(&s.source, &s.directory) {
+                continue;
+            }
+            let key = format!("{}/{}", s.source, s.directory).to_lowercase();
+            if top.contains_key(&key) || !seen.insert(key.clone()) {
+                continue;
+            }
+            let fresh: Option<i64> = db
+                .query_row(
+                    "SELECT fetched FROM market_counts WHERE key=?",
+                    [&key],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if fresh.is_some_and(|at| now() - at < 24 * 3600) {
+                continue;
+            }
+            out.push((key, s.source.clone(), s.directory.clone()));
+            if out.len() >= 80 {
+                break;
+            }
+        }
+        Ok(out)
+    };
+    let mut targets = collect(&st.state)?;
+    if targets.is_empty() {
+        return Ok(json!({"checked":0,"updated":0,"errors":0}));
+    }
+    // Use one cached leaderboard request when it may cover some candidates.
+    let _ = board(&st.state, "all", false);
+    targets = collect(&st.state)?;
+    if targets.is_empty() {
+        return Ok(json!({"checked":0,"updated":0,"errors":0}));
+    }
+    let http = market::client(false)?;
+    let checked = targets.len();
+    let (mut updated, mut errors) = (0, 0);
+    for (key, source, dir) in targets {
+        let hits = match market::search_with(&http, &dir, 36) {
+            Ok(hits) => hits,
+            Err(_) => {
+                errors += 1;
+                if errors >= 2 {
+                    break;
+                }
+                continue;
+            }
+        };
+        let hit = hits.iter().find(|h| {
+            h.source.eq_ignore_ascii_case(&source) && h.skill_id.eq_ignore_ascii_case(&dir)
+        });
+        let installs = hit.map(|h| i64::try_from(h.installs).unwrap_or(i64::MAX));
+        st.state.execute(
+            "INSERT OR REPLACE INTO market_counts VALUES(?,?,?)",
+            params![key, installs, now()],
+        )?;
+        if hit.is_some() {
+            updated += 1;
+        }
+    }
+    Ok(json!({"checked":checked,"updated":updated,"errors":errors}))
+}
 pub fn totals(db: &Connection) -> Result<HashMap<String, u64>> {
     let mut map = HashMap::new();
     if let Some((_, items)) = cached(db, "")? {
@@ -129,6 +215,28 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(recent(&rows[0]), Some(10));
         assert!(decode("Website down").is_err());
+    }
+    #[test]
+    fn caches_hits_and_misses_for_install_counts() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE market_counts (key TEXT PRIMARY KEY, installs INTEGER, fetched INTEGER NOT NULL)",
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO market_counts VALUES('acme/tools/pdf',123,1)",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO market_counts VALUES('acme/tools/miss',NULL,1)",
+            [],
+        )
+        .unwrap();
+        let counts = cached_counts(&db).unwrap();
+        assert_eq!(counts.get("acme/tools/pdf"), Some(&Some(123)));
+        assert_eq!(counts.get("acme/tools/miss"), Some(&None));
+        assert_eq!(counts.get("acme/tools/absent"), None);
     }
     #[test]
     #[ignore = "network: skills.sh public boards"]

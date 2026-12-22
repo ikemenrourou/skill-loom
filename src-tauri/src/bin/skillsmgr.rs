@@ -23,6 +23,7 @@ const HELP: &str = r#"Skill Loom / skillsmgr
   sync [KEY...] [--agent agy]
   check-updates [KEY...] [--scope due]   检查上游（due 为间隔 12 小时）
   update KEY...   预览上游更新，追加 --apply <token> 才替换
+  install-counts  补查未上榜技能的 skills.sh 安装量（缓存 24 小时）
   settings [--mode auto|symlink|copy] [--autosync true|false]
   request    从标准输入读一条完整 JSON 请求
 安装、导入、部署、停用、删除及同步默认仅预览；加 --apply <预览返回的 token> 才会执行。

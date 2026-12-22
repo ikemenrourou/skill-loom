@@ -129,13 +129,18 @@ pub fn avatar(state: &rusqlite::Connection, owner: &str) -> Result<Vec<u8>> {
     }
 }
 pub fn search(query: &str) -> Result<Vec<Hit>> {
+    search_with(&client(false)?, query, 36)
+}
+pub(crate) fn search_with(http: &Client, query: &str, limit: u32) -> Result<Vec<Hit>> {
     ensure!(
         !query.trim().is_empty() && query.len() <= 256,
         "请输入搜索关键词"
     );
-    let res = client(false)?
+    let limit = limit.clamp(1, 100).to_string();
+    let res = http
         .get("https://skills.sh/api/search")
-        .query(&[("q", query.trim()), ("limit", "36")])
+        .query(&[("q", query.trim()), ("limit", limit.as_str())])
+        .timeout(Duration::from_secs(12))
         .send()
         .context("连接 skills.sh 失败")?;
     let result: Results = serde_json::from_slice(&response(res, 2 * 1024 * 1024)?)?;
@@ -144,7 +149,7 @@ pub fn search(query: &str) -> Result<Vec<Hit>> {
         .skills
         .into_iter()
         .filter(|h| valid(&h.source, &h.skill_id))
-        .take(36)
+        .take(limit.parse().unwrap_or(36))
         .map(|mut hit| {
             hit.name_zh = names
                 .get(&hit.name.to_lowercase())

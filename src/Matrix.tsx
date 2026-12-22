@@ -461,7 +461,13 @@ export function Matrix({
                       className="when"
                       title={
                         metric === 'marketInstalls'
-                          ? (s.marketInstalls?.toLocaleString() ?? '无匹配的榜单数据')
+                          ? (s.marketInstalls != null
+                              ? `skills.sh 安装量 ${s.marketInstalls.toLocaleString()}`
+                              : s.githubOwner
+                                ? 'skills.sh 搜索未返回该来源的技能，不代表安装量为 0'
+                                : s.source === '本地导入'
+                                  ? '本地导入，没有市场来源'
+                                  : '不属于 skills.sh 市场来源')
                           : metric === 'source'
                             ? s.source
                             : metric === 'locations'
@@ -473,7 +479,8 @@ export function Matrix({
                       }
                     >
                       {metric === 'marketInstalls'
-                        ? (s.marketInstalls?.toLocaleString() ?? '—')
+                        ? (s.marketInstalls?.toLocaleString() ??
+                          (s.githubOwner ? '未查到' : s.source === '本地导入' ? '本地' : '—'))
                         : metric === 'locations'
                           ? deploymentCount(s) + ' 个'
                           : metric === 'source'

@@ -356,6 +356,7 @@ impl Store {
            CREATE TABLE IF NOT EXISTS pack_claims (pack TEXT NOT NULL, skill TEXT NOT NULL, agent TEXT NOT NULL, path TEXT NOT NULL, identity TEXT NOT NULL, PRIMARY KEY(pack,skill,agent));
            CREATE TABLE IF NOT EXISTS placement_events (path TEXT PRIMARY KEY, identity TEXT NOT NULL, deployed INTEGER NOT NULL);
            CREATE TABLE IF NOT EXISTS market_boards (view TEXT PRIMARY KEY, fetched INTEGER NOT NULL, content TEXT NOT NULL);
+           CREATE TABLE IF NOT EXISTS market_counts (key TEXT PRIMARY KEY, installs INTEGER, fetched INTEGER NOT NULL);
            CREATE TABLE IF NOT EXISTS skill_checks (skill TEXT PRIMARY KEY, source TEXT NOT NULL, result TEXT NOT NULL);
            CREATE TABLE IF NOT EXISTS prefs (key TEXT PRIMARY KEY,value TEXT);")?;
         let pref = |k: &str| {

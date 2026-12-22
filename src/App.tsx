@@ -132,6 +132,9 @@ function App() {
   const [operation, setOperation] = useState<Action>();
   const [editingPack, setEditingPack] = useState<Pack>();
   const [marketLoading, setMarketLoading] = useState(false);
+  const [countsLoading, setCountsLoading] = useState(false);
+  const countsAsked = useRef(new Set<string>());
+  const countsBusy = useRef(false);
   const [hiding, setHiding] = useState<{ keys: string[]; source: boolean; restore: boolean }>();
   const [message, setMessage] = useState('');
   const timer = useRef(0);
@@ -173,6 +176,25 @@ function App() {
       clearTimeout(timer.current);
     };
   }, [load]);
+  useEffect(() => {
+    if (!data || countsBusy.current) return;
+    const missing = data.skills.filter(
+      (s) => s.githubOwner && s.marketInstalls == null && !countsAsked.current.has(s.key),
+    );
+    if (!missing.length) return;
+    for (const s of missing) countsAsked.current.add(s.key);
+    countsBusy.current = true;
+    setCountsLoading(true);
+    api<{ updated: number }>({ op: 'install-counts' })
+      .then((r) => {
+        if (r.updated > 0) void load(true);
+      })
+      .catch(() => {})
+      .finally(() => {
+        countsBusy.current = false;
+        setCountsLoading(false);
+      });
+  }, [data, load]);
   useEffect(() => {
     if (!desktop) return;
     let running = false;
@@ -283,6 +305,7 @@ function App() {
     setDir(s === sort ? (dir === 1 ? -1 : 1) : ['name', 'source', 'translation'].includes(s) ? 1 : -1);
     setSort(s);
     if (s === 'marketInstalls' && !marketLoading) {
+      countsAsked.current.clear();
       setMarketLoading(true);
       api({ op: 'board', scope: 'all' })
         .then(() => load(true))
@@ -701,9 +724,9 @@ function App() {
                     ))}
                   {library && sort === 'marketInstalls' && (
                     <p className="explanation">
-                      {marketLoading
+                      {marketLoading || countsLoading
                         ? '正在读取 skills.sh 安装量…'
-                        : '按 skills.sh 总榜中同仓库、同目录的累计安装量排序。未上榜或缺少来源时显示 —，不计为零。'}
+                        : '按 skills.sh 安装量排序。本地导入显示「本地」，有来源但搜索暂时查不到显示「未查到」，不计为零。'}
                     </p>
                   )}
                   {library && sort === 'deployed' && (

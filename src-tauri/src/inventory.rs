@@ -411,6 +411,7 @@ pub fn scan(st: &Store) -> Result<Snapshot> {
     let seed: HashMap<String, String> = serde_json::from_str(include_str!("zh.json"))?;
     let names = name_catalog()?;
     let totals = crate::boards::totals(&st.state).unwrap_or_default();
+    let counts = crate::boards::cached_counts(&st.state).unwrap_or_default();
     for s in &mut skills {
         for id in &s.enabled {
             if !s.locations.iter().any(|l| &l.agent == id)
@@ -426,9 +427,11 @@ pub fn scan(st: &Store) -> Result<Snapshot> {
         s.ignored = !s.managed && (ignored.contains(&s.key) || ignored.contains(&s.group));
         if s.github_owner.is_some() {
             s.check = crate::manage::upstream::load(st, s)?;
+            let key = format!("{}/{}", s.source, s.directory).to_lowercase();
             s.market_installs = totals
-                .get(&format!("{}/{}", s.source, s.directory).to_lowercase())
-                .copied();
+                .get(&key)
+                .copied()
+                .or_else(|| counts.get(&key).copied().flatten());
         }
         s.name_digest = hash(&s.name);
         s.name_zh = translation(st, &s.key, "name", &s.name_digest)?
