@@ -349,7 +349,7 @@ export function Market({
                   <p>
                     {r.skills
                       .slice(0, 7)
-                      .map((h) => label(h) || h.name)
+                      .map((h) => (zh ? label(h) : '') || h.name)
                       .join('、')}
                   </p>
                   <div className="spread">
