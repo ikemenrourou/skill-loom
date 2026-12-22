@@ -157,24 +157,28 @@
 .board-nav .board-tools .icon-btn {
   margin-left: 0;
 }
-.lang-btn {
+.board-nav .lang-btn {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--line);
+  padding: 0 9px;
+  border: 0;
+  border-block-end: 0;
   border-radius: 999px;
   color: var(--muted);
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   white-space: nowrap;
+  flex-shrink: 0;
 }
-.lang-btn:hover {
-  color: var(--accent);
-}
-.lang-btn[aria-pressed='true'] {
+.board-nav .lang-btn:hover {
   color: var(--ink);
-  border-color: var(--solid);
+  background: var(--hover);
+}
+.board-nav .lang-btn[aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--glass);
+  border-color: transparent;
 }
 .board-meta {
   color: var(--muted);
