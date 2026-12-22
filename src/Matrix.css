@@ -110,6 +110,52 @@
   min-height: 36px;
   gap: 6px;
 }
+.matrix thead th.when {
+  padding-inline: 6px;
+}
+.metric-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.metric-pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 2px;
+  cursor: pointer;
+  color: inherit;
+  font-size: 0.92rem;
+  white-space: nowrap;
+}
+.metric-pick:hover {
+  color: var(--ink);
+}
+.metric-pick select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.metric-head .metric-dir {
+  width: 24px;
+  min-height: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink);
+  border-radius: 8px;
+}
+.metric-head .metric-dir:hover {
+  background: var(--hover);
+}
 .matrix thead button:hover,
 .matrix thead th[aria-sort] {
   color: var(--ink);

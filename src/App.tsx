@@ -55,7 +55,7 @@ import { Market } from './Market';
 import { PackEditor, Packs } from './Packs';
 import { Updates, useUpstream } from './Updates';
 import { ShowAvatars } from './Identity';
-import { Matrix, ColumnSettings, sortTitles, type Sort } from './Matrix';
+import { Matrix, ColumnSettings, sortTitles, type Metric, type Sort } from './Matrix';
 import {
   defaults,
   indexExternal,
@@ -118,8 +118,15 @@ function App() {
   const [agent, setAgent] = useState('');
   const [days, setDays] = useState('0');
   const [source, setSource] = useState('');
-  const [sort, setSort] = useState<Sort>('installed');
-  const [dir, setDir] = useState<-1 | 1>(-1);
+  const [sort, setSort] = useState<Sort>(() => {
+    const saved = preference('library-sort') as Sort | null;
+    return saved && saved in sortTitles ? saved : 'installed';
+  });
+  const [dir, setDir] = useState<-1 | 1>(() => (preference('library-dir') === '1' ? 1 : -1));
+  const [secondary, setSecondary] = useState<Metric>(() => {
+    const saved = preference('library-secondary') as Metric | null;
+    return saved && saved in sortTitles ? saved : 'githubStars';
+  });
   const [selected, setSelected] = useState<string[]>([]);
   const [open, setOpen] = useState('');
   const [filters, setFilters] = useState(false);
@@ -252,6 +259,10 @@ function App() {
     setSelected([]);
   };
   const go = (p: Page, q = '') => {
+    if (page === 'library') {
+      remember('library-sort', sort);
+      remember('library-dir', String(dir));
+    }
     setPage(p);
     setTab('all');
     setDays('0');
@@ -259,8 +270,14 @@ function App() {
     setAgent('');
     setQuery(q);
     reset();
-    setSort(p === 'library' ? 'installed' : 'name');
-    setDir(p === 'library' ? -1 : 1);
+    if (p === 'library') {
+      const savedSort = preference('library-sort') as Sort | null;
+      setSort(savedSort && savedSort in sortTitles ? savedSort : 'installed');
+      setDir(preference('library-dir') === '1' ? 1 : -1);
+    } else {
+      setSort('name');
+      setDir(1);
+    }
   };
   const skills = data?.skills ?? [];
   const agents = data?.agents ?? [];
@@ -312,9 +329,14 @@ function App() {
     }
     return dir * diff || collator.compare(a.directory, b.directory);
   });
-  const sortBy = (s: Sort) => {
-    setDir(s === sort ? (dir === 1 ? -1 : 1) : ['name', 'source', 'translation'].includes(s) ? 1 : -1);
-    setSort(s);
+  const defaultDir = (s: Sort) => (['name', 'source', 'translation'].includes(s) ? 1 : -1);
+  const persistLibrarySort = (s: Sort, d: number) => {
+    if (library) {
+      remember('library-sort', s);
+      remember('library-dir', String(d));
+    }
+  };
+  const refreshSortData = (s: Sort) => {
     if ((s === 'marketInstalls' || s === 'recentHeat') && !marketLoading) {
       if (s === 'marketInstalls') countsAsked.current.clear();
       setMarketLoading(true);
@@ -341,6 +363,42 @@ function App() {
         .catch((e) => notify('无法读取 GitHub Star：' + String(e)))
         .finally(() => setMarketLoading(false));
     }
+  };
+  const sortBy = (s: Sort) => {
+    const nextDir = s === sort ? (dir === 1 ? -1 : 1) : defaultDir(s);
+    if (s === 'name' && secondary === 'installed') {
+      const oldMetric = (sort === 'name' ? 'installed' : sort) as Metric;
+      const nextSecondary = oldMetric === 'installed' ? 'marketInstalls' : oldMetric;
+      setSecondary(nextSecondary);
+      remember('library-secondary', nextSecondary);
+    }
+    setDir(nextDir);
+    setSort(s);
+    persistLibrarySort(s, nextDir);
+    refreshSortData(s);
+  };
+  const toggleDir = () => {
+    const next = dir === 1 ? -1 : 1;
+    setDir(next);
+    if (library) remember('library-dir', String(next));
+  };
+  const chooseMetric = (slot: 'primary' | 'secondary', m: Metric) => {
+    const primary = (sort === 'name' ? 'installed' : sort) as Metric;
+    if (slot === 'secondary') {
+      if (m === primary) return;
+      setSecondary(m);
+      remember('library-secondary', m);
+      return;
+    }
+    if (sort !== 'name' && m === primary) return;
+    const nextSecondary = m === secondary ? primary : secondary;
+    const nextDir = defaultDir(m);
+    setSort(m);
+    setDir(nextDir);
+    setSecondary(nextSecondary);
+    persistLibrarySort(m, nextDir);
+    if (nextSecondary !== secondary) remember('library-secondary', nextSecondary);
+    refreshSortData(m);
   };
   const saveAsPack = (keys: string[]) =>
     setEditingPack({ name: '', skills: keys, agents: agent ? [agent] : [], claims: 0 });
@@ -607,21 +665,23 @@ function App() {
                         label + '  ' + filtered.filter(test).length,
                       ])}
                     />
-                    <div className="sort-pick">
-                      <Choice
-                        label="排序方式"
-                        value={sort}
-                        onChange={(v) => sortBy(v as Sort)}
-                        options={Object.entries(sortTitles).filter(
-                          ([id]) => library || ['name', 'source', 'locations'].includes(id),
-                        )}
-                      />
-                      <SmallButton
-                        label={dir === 1 ? '当前升序，切换降序' : '当前降序，切换升序'}
-                        icon={dir === 1 ? ArrowUp : ArrowDown}
-                        onClick={() => setDir(dir === 1 ? -1 : 1)}
-                      />
-                    </div>
+                    {!library && (
+                      <div className="sort-pick">
+                        <Choice
+                          label="排序方式"
+                          value={sort}
+                          onChange={(v) => sortBy(v as Sort)}
+                          options={Object.entries(sortTitles).filter(([id]) =>
+                            ['name', 'source', 'locations'].includes(id),
+                          )}
+                        />
+                        <SmallButton
+                          label={dir === 1 ? '当前升序，切换降序' : '当前降序，切换升序'}
+                          icon={dir === 1 ? ArrowUp : ArrowDown}
+                          onClick={toggleDir}
+                        />
+                      </div>
+                    )}
                     <button
                       className="tool"
                       aria-label="筛选技能"
@@ -804,7 +864,10 @@ function App() {
                       toggle={toggle}
                       sort={sort}
                       dir={dir}
+                      secondary={secondary}
                       sortBy={sortBy}
+                      chooseMetric={chooseMetric}
+                      toggleDir={toggleDir}
                       source={sourceFilter}
                       empty={empty}
                       menu={setMenu}

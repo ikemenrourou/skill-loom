@@ -2,7 +2,6 @@ import { useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDown,
   ArrowUp,
-  ArrowUpDown,
   Check,
   ChevronDown,
   ChevronUp,
@@ -44,6 +43,8 @@ export const sortTitles = {
   translation: '翻译状态',
 };
 export type Sort = keyof typeof sortTitles;
+export type Metric = Exclude<Sort, 'name'>;
+const compactCount = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 });
 
 export function ColumnSettings({
   data,
@@ -218,7 +219,10 @@ type Props = {
   toggle: (s: Skill, a: Agent, slot: Slot) => void;
   sort: Sort;
   dir: number;
+  secondary: Metric;
   sortBy: (key: Sort) => void;
+  chooseMetric: (slot: 'primary' | 'secondary', metric: Metric) => void;
+  toggleDir: () => void;
   source: (s: Skill) => void;
   menu: (s: Skill) => void;
   empty: ReactNode;
@@ -240,7 +244,10 @@ export function Matrix({
   toggle,
   sort,
   dir,
+  secondary,
   sortBy,
+  chooseMetric,
+  toggleDir,
   source,
   menu,
   empty,
@@ -269,12 +276,81 @@ export function Matrix({
     >
       <button aria-description="可排序" onClick={() => sortBy(id)}>
         {caption}
-        {sort === id ? dir === 1 ? <ArrowUp size={13} /> : <ArrowDown size={13} /> : <ArrowUpDown size={12} />}
+        {sort === id && (dir === 1 ? <ArrowUp size={13} /> : <ArrowDown size={13} />)}
       </button>
     </th>
   );
   const colIds = new Set(columns.map((c) => c.id));
-  const metric = sort === 'name' ? 'installed' : sort;
+  const metric = (sort === 'name' ? 'installed' : sort) as Metric;
+  const metricOptions = (Object.entries(sortTitles) as [Sort, string][]).filter(
+    ([id]) => id !== 'name',
+  ) as [Metric, string][];
+  const metricInfo = (s: Skill, m: Metric) => {
+    const event = deployment(s, agent);
+    const value = m === 'deployed' ? (event?.deployed ?? 0) : m === 'updated' ? s.updated : s.installed;
+    const stamp = compactDate(value, data.scanned);
+    const num = (n: number) => compactCount.format(n);
+    const missing = (unknown: string) =>
+      s.githubOwner ? unknown : s.source === '本地导入' ? '本地' : '—';
+    if (m === 'recentHeat')
+      return {
+        title:
+          s.recentInstalls != null
+            ? `最近 4 周新增安装量 ${s.recentInstalls.toLocaleString()}` +
+              (s.recentGrowth != null
+                ? `，本周较前 4 周平均 ${s.recentGrowth >= 0 ? '+' : ''}${Math.round(s.recentGrowth * 100)}%`
+                : '')
+            : s.githubOwner
+              ? '不在 skills.sh 总榜内，无法计算最近 4 周新增量'
+              : s.source === '本地导入'
+                ? '本地导入，没有市场来源'
+                : '不属于 skills.sh 市场来源',
+        content:
+          s.recentInstalls != null ? num(s.recentInstalls) : missing('未上榜'),
+      };
+    if (m === 'githubStars')
+      return {
+        title:
+          s.githubStars != null
+            ? `来源仓库 GitHub Star ${s.githubStars.toLocaleString()}（仓库级累计值，不代表最近热度）`
+            : s.githubOwner
+              ? '尚未读取该仓库的 GitHub Star'
+              : s.source === '本地导入'
+                ? '本地导入，没有市场来源'
+                : '不属于 GitHub 来源',
+        content: s.githubStars != null ? `★ ${num(s.githubStars)}` : missing('未查到'),
+      };
+    if (m === 'marketInstalls')
+      return {
+        title:
+          s.marketInstalls != null
+            ? `skills.sh 安装量 ${s.marketInstalls.toLocaleString()}`
+            : s.githubOwner
+              ? 'skills.sh 搜索未返回该来源的技能，不代表安装量为 0'
+              : s.source === '本地导入'
+                ? '本地导入，没有市场来源'
+                : '不属于 skills.sh 市场来源',
+        content: s.marketInstalls != null ? num(s.marketInstalls) : missing('未查到'),
+      };
+    if (m === 'source') return { title: s.source, content: s.source };
+    if (m === 'locations')
+      return { title: '实际独立部署的 Agent 数量', content: deploymentCount(s) + ' 个' };
+    if (m === 'translation')
+      return {
+        title: '中文说明',
+        content: s.zh
+          ? '已有译文'
+          : /[一-龥]/.test(s.description.slice(0, 12))
+            ? '原生中文'
+            : '待翻译',
+      };
+    if (m === 'deployed')
+      return {
+        title: (event?.estimated ? '位置创建时间估算：' : '') + readable(value),
+        content: event ? (event.estimated ? '≈ ' : '') + stamp : '—',
+      };
+    return { title: readable(value), content: stamp };
+  };
   return (
     <div
       className={'table-area' + (scrolled ? ' scrolled' : '')}
@@ -287,7 +363,9 @@ export function Matrix({
       <table
         className={'matrix' + (library ? '' : ' listing')}
         style={{
-          minWidth: library ? 'calc(var(--summary-min) + ' + columns.length + ' * var(--agent-size))' : 540,
+          minWidth: library
+            ? 'calc(var(--summary-min) + ' + columns.length + ' * var(--agent-size) + 112px)'
+            : 540,
         }}
       >
         <caption className="sr-only">
@@ -299,6 +377,7 @@ export function Matrix({
           <col className="info-col" />
           {library ? (
             <>
+              <col className="when-col" />
               <col className="when-col" />
               {columns.map((a) => (
                 <col
@@ -336,7 +415,62 @@ export function Matrix({
             {header('name', issues ? '技能与检查结果' : '技能', 'info')}
             {library ? (
               <>
-                {header(metric, sortTitles[metric], 'when')}
+                <th
+                  className="when"
+                  scope="col"
+                  aria-sort={sort === metric ? (dir === 1 ? 'ascending' : 'descending') : undefined}
+                >
+                  <div className="metric-head">
+                    <label className="metric-pick" title="选择排序指标">
+                      <span>{sortTitles[metric]}</span>
+                      <ChevronDown size={12} aria-hidden />
+                      <select
+                        aria-label="选择排序指标"
+                        value={metric}
+                        onChange={(e) => chooseMetric('primary', e.target.value as Metric)}
+                      >
+                        {metricOptions.map(([id, label]) => (
+                          <option key={id} value={id}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {sort === metric && (
+                      <button
+                        type="button"
+                        className="metric-dir"
+                        title={dir === 1 ? '当前升序，点击切降序' : '当前降序，点击切升序'}
+                        aria-label={dir === 1 ? '当前升序，点击切降序' : '当前降序，点击切升序'}
+                        onClick={toggleDir}
+                      >
+                        {dir === 1 ? <ArrowUp size={13} /> : <ArrowDown size={13} />}
+                      </button>
+                    )}
+                  </div>
+                </th>
+                <th className="when secondary-when" scope="col">
+                  <div className="metric-head">
+                    <label
+                      className="metric-pick"
+                      title="选择对照指标（仅显示，不参与排序）"
+                    >
+                      <span>{sortTitles[secondary]}</span>
+                      <ChevronDown size={12} aria-hidden />
+                      <select
+                        aria-label="选择对照指标"
+                        value={secondary}
+                        onChange={(e) => chooseMetric('secondary', e.target.value as Metric)}
+                      >
+                        {metricOptions.map(([id, label]) => (
+                          <option key={id} value={id} disabled={id === metric}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                </th>
                 {columns.map((a) => {
                   const count = data.skills.filter(
                     (s) => s.managed && s.locations.some((l) => l.agent === a.id && l.status !== 'broken'),
@@ -373,10 +507,8 @@ export function Matrix({
         <tbody>
           {rows.map((s, i) => {
             const picked = selected.includes(s.key);
-            const event = deployment(s, agent);
-            const value =
-              metric === 'deployed' ? (event?.deployed ?? 0) : metric === 'updated' ? s.updated : s.installed;
-            const stamp = compactDate(value, data.scanned);
+            const primaryInfo = metricInfo(s, metric);
+            const secondaryInfo = metricInfo(s, secondary);
             const hidden = s.locations.filter((l) => !colIds.has(l.agent) && l.status !== 'broken');
             const description = issues
               ? s.issues.join('；')
@@ -392,7 +524,7 @@ export function Matrix({
                 }}
                 onMouseOver={(e) => {
                   const index = (e.target as HTMLElement).closest('td')?.cellIndex;
-                  setHover(index === undefined ? '' : (columns[index - 3]?.id ?? ''));
+                  setHover(index === undefined ? '' : (columns[index - 4]?.id ?? ''));
                 }}
               >
                 <td className="choose" onClick={(e) => e.stopPropagation()}>
@@ -459,75 +591,11 @@ export function Matrix({
                 </th>
                 {library ? (
                   <>
-                    <td
-                      className="when"
-                      title={
-                        metric === 'recentHeat'
-                          ? (s.recentInstalls != null
-                              ? `最近 4 周新增安装量 ${s.recentInstalls.toLocaleString()}` +
-                                (s.recentGrowth != null
-                                  ? `，本周较前 4 周平均 ${s.recentGrowth >= 0 ? '+' : ''}${Math.round(s.recentGrowth * 100)}%`
-                                  : '')
-                              : s.githubOwner
-                                ? '不在 skills.sh 总榜内，无法计算最近 4 周新增量'
-                                : s.source === '本地导入'
-                                  ? '本地导入，没有市场来源'
-                                  : '不属于 skills.sh 市场来源')
-                          : metric === 'githubStars'
-                          ? (s.githubStars != null
-                              ? `来源仓库 GitHub Star ${s.githubStars.toLocaleString()}（仓库级累计值，不代表最近热度）`
-                              : s.githubOwner
-                                ? '尚未读取该仓库的 GitHub Star'
-                                : s.source === '本地导入'
-                                  ? '本地导入，没有市场来源'
-                                  : '不属于 GitHub 来源')
-                          : metric === 'marketInstalls'
-                          ? (s.marketInstalls != null
-                              ? `skills.sh 安装量 ${s.marketInstalls.toLocaleString()}`
-                              : s.githubOwner
-                                ? 'skills.sh 搜索未返回该来源的技能，不代表安装量为 0'
-                                : s.source === '本地导入'
-                                  ? '本地导入，没有市场来源'
-                                  : '不属于 skills.sh 市场来源')
-                          : metric === 'source'
-                            ? s.source
-                            : metric === 'locations'
-                              ? '实际独立部署的 Agent 数量'
-                              : metric === 'translation'
-                                ? '中文说明'
-                                : (metric === 'deployed' && event?.estimated ? '位置创建时间估算：' : '') +
-                                  readable(value)
-                      }
-                    >
-                      {metric === 'recentHeat'
-                        ? (s.recentInstalls?.toLocaleString() ??
-                          (s.githubOwner ? '未上榜' : s.source === '本地导入' ? '本地' : '—'))
-                        : metric === 'githubStars'
-                        ? (s.githubStars != null
-                            ? `★ ${s.githubStars.toLocaleString()}`
-                            : s.githubOwner
-                              ? '未查到'
-                              : s.source === '本地导入'
-                                ? '本地'
-                                : '—')
-                        : metric === 'marketInstalls'
-                        ? (s.marketInstalls?.toLocaleString() ??
-                          (s.githubOwner ? '未查到' : s.source === '本地导入' ? '本地' : '—'))
-                        : metric === 'locations'
-                          ? deploymentCount(s) + ' 个'
-                          : metric === 'source'
-                            ? s.source
-                            : metric === 'translation'
-                              ? s.zh
-                                ? '已有译文'
-                                : /[一-龥]/.test(s.description.slice(0, 12))
-                                  ? '原生中文'
-                                  : '待翻译'
-                              : metric === 'deployed'
-                                ? event
-                                  ? (event.estimated ? '≈ ' : '') + stamp
-                                  : '—'
-                                : stamp}
+                    <td className="when" title={primaryInfo.title}>
+                      {primaryInfo.content}
+                    </td>
+                    <td className="when secondary-when" title={secondaryInfo.title}>
+                      {secondaryInfo.content}
                     </td>
                     {!s.available && columns.length ? (
                       <td className="unavailable" colSpan={columns.length}>
