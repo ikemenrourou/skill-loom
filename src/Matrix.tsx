@@ -188,7 +188,6 @@ function AgentCell({
           <input
             type="checkbox"
             aria-label={name}
-            aria-description={slot.label}
             checked={slot.actual}
             onChange={toggle}
           />
@@ -275,9 +274,14 @@ export function Matrix({
       scope="col"
       aria-sort={sort === id ? (dir === 1 ? 'ascending' : 'descending') : undefined}
     >
-      <button aria-description="可排序" onClick={() => sortBy(id)}>
+      <button title="按此列排序" onClick={() => sortBy(id)}>
         {caption}
-        {sort === id && (dir === 1 ? <ArrowUp size={13} /> : <ArrowDown size={13} />)}
+        {sort === id &&
+          (dir === 1 ? (
+            <ArrowUp size={13} className="sort-cue" />
+          ) : (
+            <ArrowDown size={13} className="sort-cue" />
+          ))}
       </button>
     </th>
   );
@@ -355,10 +359,10 @@ export function Matrix({
     const active = sort === m;
     const dirLabel = active
       ? dir === 1
-        ? '当前升序，点击切降序'
-        : '当前降序，点击切升序'
-      : '按此列排序';
-    const selectLabel = slot === 'primary' ? '选择主指标（同时用于排序）' : '选择对照指标';
+        ? '当前升序，点击切换为降序'
+        : '当前降序，点击切换为升序'
+      : '点击按此列排序';
+    const selectLabel = slot === 'primary' ? '选择这一列显示的数据' : '选择另一列显示的数据';
     return (
       <th
         className="when"
@@ -385,7 +389,6 @@ export function Matrix({
             className={'metric-dir' + (active ? ' active' : '')}
             title={dirLabel}
             aria-label={dirLabel}
-            aria-pressed={active}
             onClick={() => sortBy(m)}
           >
             {active ? (
@@ -415,7 +418,7 @@ export function Matrix({
         className={'matrix' + (library ? '' : ' listing')}
         style={{
           minWidth: library
-            ? 'calc(var(--summary-min) + ' + columns.length + ' * var(--agent-size) + 112px)'
+            ? 'calc(var(--summary-min) + ' + columns.length + ' * var(--agent-size) + 2 * var(--metric-size))'
             : 540,
         }}
       >

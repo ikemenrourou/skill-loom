@@ -59,6 +59,7 @@
   --choose: 44px;
   --summary-min: 490px;
   --agent-size: 48px;
+  --metric-size: 128px;
   --sheet: light-dark(#f5f5f4f2, #202827f5);
 }
 .matrix th,
@@ -72,7 +73,7 @@
   width: var(--choose);
 }
 .matrix .when-col {
-  width: 106px;
+  width: var(--metric-size);
 }
 .matrix .agent-col {
   width: var(--agent-size);
@@ -111,30 +112,37 @@
   gap: 6px;
 }
 .matrix thead th.when {
-  padding-inline: 6px;
+  padding-inline: 4px;
 }
 .metric-head {
   display: flex;
   align-items: center;
-  gap: 2px;
   min-width: 0;
 }
 .metric-pick {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  min-width: 0;
   min-height: 32px;
-  padding: 0 5px;
+  padding: 0 6px;
   border-radius: 8px;
   cursor: pointer;
   color: inherit;
   font-size: 0.92rem;
+}
+.metric-pick > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .metric-pick:hover {
   color: var(--ink);
   background: var(--hover);
+}
+.metric-pick:has(select:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 .metric-pick select {
   position: absolute;
@@ -144,25 +152,54 @@
   opacity: 0;
   cursor: pointer;
 }
+/* Sort affordance stays out of the way until the column is hovered or focused. */
 .metric-head .metric-dir {
   width: 24px;
   min-height: 28px;
   height: 28px;
+  flex: none;
   padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: var(--muted);
   border-radius: 8px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s;
 }
-.metric-head .metric-dir:hover,
-.metric-head .metric-dir.active {
+.matrix thead th.when:hover .metric-dir,
+.metric-head .metric-dir:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+.metric-head .metric-dir:hover {
   color: var(--ink);
   background: var(--hover);
+}
+@media (hover: none) {
+  .metric-head .metric-dir {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 .matrix thead button:hover,
 .matrix thead th[aria-sort] {
   color: var(--ink);
+}
+/* Same rule as the metric columns: the sort cue only appears on hover or focus. */
+.matrix thead .sort-cue {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.matrix thead th:hover .sort-cue,
+.matrix thead button:focus-visible .sort-cue {
+  opacity: 1;
+}
+@media (hover: none) {
+  .matrix thead .sort-cue {
+    opacity: 1;
+  }
 }
 .matrix .app-heading button {
   flex-direction: column;
@@ -600,21 +637,15 @@ footer.batch {
   .matrix {
     --agent-size: 44px;
     --summary-min: 440px;
+    --metric-size: 118px;
   }
   .with-inspector .matrix {
     --summary-min: 352px;
   }
-  .with-inspector .matrix .when-col {
-    width: 0;
-  }
-  .with-inspector .matrix .when {
-    visibility: hidden;
-    overflow: hidden;
-  }
 }
 @container (width < 840px) {
-  .matrix .when-col {
-    width: 96px;
+  .matrix {
+    --metric-size: 108px;
   }
   .matrix .info {
     padding-right: 12px;

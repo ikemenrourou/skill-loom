@@ -60,9 +60,6 @@
 .matrix tbody .when {
   padding-inline-end: 6px;
 }
-.matrix .when-col {
-  width: 112px;
-}
 .toolstrip .global-search {
   flex: 1;
   min-width: 178px;

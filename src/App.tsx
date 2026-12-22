@@ -867,26 +867,20 @@ function App() {
                         {w}
                       </div>
                     ))}
-                  {library &&
-                    (sort === 'marketInstalls' || sort === 'recentHeat' || sort === 'githubStars') && (
-                      <p className="explanation">
-                        {sort === 'recentHeat'
-                          ? marketLoading
-                            ? '正在读取 skills.sh 近期数据…'
-                            : '按 skills.sh 最近 4 周新增安装量排序。不在总榜内的来源技能或本地导入显示 —，不计为零。'
-                          : sort === 'githubStars'
-                            ? marketLoading
-                              ? '正在读取 GitHub Star…'
-                              : '按来源仓库的 GitHub Star 排序（仓库级累计值，不代表最近热度）；非 GitHub 来源或读取失败显示 —。'
-                            : marketLoading || countsLoading
-                              ? '正在读取 skills.sh 安装量…'
-                              : '按 skills.sh 安装量排序。本地导入显示「本地」，有来源但搜索暂时查不到显示「未查到」，不计为零。'}
-                      </p>
-                    )}
-                  {library && sort === 'deployed' && (
+                  {library && (
                     <p className="explanation">
-                      {agent ? '当前应用' : '各应用中最近一次'}独立部署的时间。≈
-                      表示根据当前链接或副本创建时间估算，重新同步可能改变该时间。
+                      {marketLoading || countsLoading
+                        ? '正在读取排序数据…'
+                        : `当前按「${sortTitles[sort]}」${dir === 1 ? '升序' : '降序'}排列。` +
+                          (sort === 'recentHeat'
+                            ? '数据是 skills.sh 最近 4 周新增安装量；不在总榜内的来源技能或本地导入显示 —，不计为零。'
+                            : sort === 'githubStars'
+                              ? '数据是来源仓库的 GitHub Star（仓库级累计值，不代表最近热度）；非 GitHub 来源或读取失败显示 —。'
+                              : sort === 'marketInstalls'
+                                ? '本地导入显示「本地」，有来源但搜索暂时查不到显示「未查到」，不计为零。'
+                                : sort === 'deployed'
+                                  ? '≈ 表示根据当前链接或副本创建时间估算，重新同步可能改变该时间。'
+                                  : '')}
                     </p>
                   )}
                   {external && (
