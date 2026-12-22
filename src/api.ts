@@ -60,7 +60,17 @@ export type Snapshot = {
 export type Hit = { source: string; skillId: string; name: string; nameZh: string; installs: number };
 export type Doc = { body: string; bodyDigest: string; bodyZh: string | null };
 export type Action = {
-  op: 'enable' | 'disable' | 'import' | 'install' | 'sync' | 'pack-on' | 'pack-off' | 'update';
+  op:
+    | 'enable'
+    | 'disable'
+    | 'import'
+    | 'install'
+    | 'sync'
+    | 'pack-on'
+    | 'pack-off'
+    | 'update'
+    | 'resync'
+    | 'remove';
   keys: string[];
   agents?: string[];
   source?: string;
@@ -92,6 +102,8 @@ export const actions = {
   'pack-on': '启用组合包',
   'pack-off': '撤回组合包',
   update: '更新技能',
+  resync: '立即重新同步',
+  remove: '移除技能',
 };
 export function deployment(s: Skill, agent = '') {
   return s.locations

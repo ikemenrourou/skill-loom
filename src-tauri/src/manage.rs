@@ -2,6 +2,7 @@
 //! ends of each operation. Scan never schedules writes; only owned, unchanged
 //! copies participate in the optional foreground follow-up.
 mod pack_plan;
+mod remove;
 pub(crate) mod upstream;
 use crate::{
     Request,
@@ -10,7 +11,7 @@ use crate::{
     storage::*,
 };
 use anyhow::{Context, Result, bail, ensure};
-use rusqlite::{Connection, OpenFlags, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
@@ -84,7 +85,7 @@ fn check_root(st: &Store, a: &Agent) -> Result<()> {
     );
     Ok(())
 }
-fn stamp(path: &Path) -> Result<String> {
+pub(crate) fn stamp(path: &Path) -> Result<String> {
     let Some(m) = stat(path)? else {
         return Ok(String::new());
     };
@@ -232,10 +233,77 @@ fn check_install(
     }
     Ok(())
 }
+fn resync_plan(st: &Store, snap: &Snapshot) -> Result<Vec<Item>> {
+    let mut items = Vec::new();
+    for s in snap.skills.iter().filter(|s| s.managed) {
+        for a in st.agents.iter().filter(|a| a.writable() && a.detected) {
+            let loc = s.locations.iter().find(|l| l.agent == a.id);
+            let dst = a.root.join(&s.directory);
+            let owned_missing = loc.is_none()
+                && st
+                    .state
+                    .query_row(
+                        "SELECT 1 FROM deployments WHERE path=? AND source=?",
+                        params![norm(&dst), norm(&s.path)],
+                        |_| Ok(()),
+                    )
+                    .optional()?
+                    .is_some();
+            let mut i = Item::new(&s.key, &s.directory, "enable");
+            i.agent = a.id.clone();
+            i.method = st.mode;
+            if !s.available {
+                if a.db() && (s.has(&a.id) || loc.is_some()) {
+                    i.skip("中央副本不可用，未改动");
+                    items.push(i);
+                }
+                continue;
+            }
+            if let Some(l) = loc {
+                if a.db() {
+                    if !s.has(&a.id) {
+                        i.op = "disable".into();
+                        if let Err(e) = check_deploy(st, s, a, &mut i) {
+                            i.skip(&format!("{e:#}"));
+                        }
+                        items.push(i);
+                    } else if l.status == "outdated" {
+                        i.op = "sync".into();
+                        if let Err(e) = check_deploy(st, s, a, &mut i) {
+                            i.skip(&format!("{e:#}"));
+                        }
+                        items.push(i);
+                    } else if matches!(l.status.as_str(), "modified" | "broken") {
+                        i.skip("位置异常或已手改，保留");
+                        items.push(i);
+                    }
+                } else if l.status == "outdated" {
+                    i.op = "sync".into();
+                    if let Err(e) = check_deploy(st, s, a, &mut i) {
+                        i.skip(&format!("{e:#}"));
+                    }
+                    items.push(i);
+                }
+            } else if (a.db() && s.has(&a.id)) || (!a.db() && owned_missing) {
+                if let Err(e) = check_deploy(st, s, a, &mut i) {
+                    i.skip(&format!("{e:#}"));
+                }
+                items.push(i);
+            }
+        }
+    }
+    Ok(items)
+}
 fn plan(st: &Store, snap: &Snapshot, r: &Request) -> Result<Vec<Item>> {
     let mut result = vec![];
     if matches!(r.op.as_str(), "pack-on" | "pack-off") {
         return pack_plan::plan_pack(st, snap, r);
+    }
+    if r.op == "resync" {
+        return resync_plan(st, snap);
+    }
+    if r.op == "remove" {
+        return remove::plan(st, snap, r);
     }
     if r.op == "install" {
         ensure!(
@@ -466,17 +534,15 @@ fn commit(
     } else {
         ensure!(stamp(src)? == digest, "源文件在预览后已变更");
         let a = a.context("未指定 Agent")?;
-        let column = if a.db() {
-            format!("enabled_{}", a.id)
-        } else {
-            "0".into()
-        };
-        let enabled: bool = tx.query_row(
-            &format!("SELECT {column} FROM skills WHERE id=? AND directory=?"),
-            params![id, i.dir],
-            |r| r.get(0),
-        )?;
-        ensure!(enabled == i.enabled, "CCS 开关已改变，请重新预览");
+        if a.db() {
+            let column = format!("enabled_{}", a.id);
+            let enabled: bool = tx.query_row(
+                &format!("SELECT {column} FROM skills WHERE id=? AND directory=?"),
+                params![id, i.dir],
+                |r| r.get(0),
+            )?;
+            ensure!(enabled == i.enabled, "CCS 开关已改变，请重新预览");
+        }
         let mut check = Item::new(
             &i.key,
             &i.dir,
@@ -616,6 +682,28 @@ pub fn run(st: &Store, snap: &Snapshot, r: &Request) -> Result<Value> {
     ensure!(auto || r.token == token, "状态已变化，请重新预览后再确认");
     let (mut done, mut failed, mut skipped) = (0, 0, 0);
     let mut results = vec![];
+    if r.op == "remove" {
+        for i in &items {
+            let mut res = json!({"dir":i.dir,"agent":i.agent});
+            if i.skip {
+                res["skipped"] = json!(i.note);
+                skipped += 1;
+            } else {
+                match remove::apply(st, snap, i) {
+                    Ok(detail) => {
+                        res["detail"] = detail;
+                        done += 1;
+                    }
+                    Err(e) => {
+                        res["error"] = json!(format!("{e:#}"));
+                        failed += 1;
+                    }
+                }
+            }
+            results.push(res);
+        }
+        return Ok(json!({"done":done,"failed":failed,"skipped":skipped,"results":results}));
+    }
     let archive = if r.op == "install" && items.iter().any(|i| !i.skip) {
         Some(market::archive(&r.source, None)?)
     } else {

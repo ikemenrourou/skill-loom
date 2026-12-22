@@ -71,7 +71,9 @@ export default function Operation({
           ? `${title}结果`
           : preview
             ? `确认${title}`
-            : `${title}${op === 'install' ? '技能' : ` ${keys.length} 项`}`
+            : op === 'resync'
+              ? title
+              : `${title}${op === 'install' ? '技能' : ` ${keys.length} 项`}`
       }
       onClose={close}
       busy={busy}
@@ -95,6 +97,7 @@ export default function Operation({
                         link: '已链接',
                         copy: '已复制',
                         installed: '已安装到中央库',
+                        removed: '已移除，原文件已备份',
                         updated: '已备份并更新',
                         shared: '已共用已有部署',
                         preserved: '已解除关联，文件保留',
@@ -117,6 +120,12 @@ export default function Operation({
             <p className="lead">
               将执行 {enabled} 项，跳过 {preview.items.length - enabled} 项
             </p>
+            {op === 'remove' && (
+              <p className="note caution">
+                <CircleAlert size={16} />
+                将移除主库记录和受管链接/副本，先移入备份目录，外部同名文件不动。此操作会改变 CCS 的技能库。
+              </p>
+            )}
             {op.startsWith('pack-') && (
               <p className="note">
                 <Info size={16} />
@@ -148,7 +157,11 @@ export default function Operation({
                 {!p.skip && <code>{p.dst}</code>}
               </div>
             ))}
-            {preview.items.length === 0 && <p className="muted">没有需要更新的受管副本。</p>}
+            {preview.items.length === 0 && (
+              <p className="muted">
+                {op === 'resync' ? '所有受管位置的部署状态已经一致。' : '没有需要更新的受管副本。'}
+              </p>
+            )}
             {op === 'disable' && (
               <p className="note">
                 <Info size={16} />

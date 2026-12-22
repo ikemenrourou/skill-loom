@@ -67,9 +67,9 @@ export function slotFor(s: Skill, a: Agent, external: Map<string, Skill>): Slot 
       return { kind: 'sync', action: 'sync', label: '受管副本可更新，点击预览', actual };
     if (['untracked', 'modified', 'broken'].includes(loc.status))
       return { kind: 'blocked', label: '位置异常或用户已修改，查看详情', actual };
-    const how = loc.mode === 'copy' ? '复制' : '链接';
+    const how = loc.mode === 'copy' ? (loc.status === 'verified' ? '已验证副本' : '复制') : '链接';
     const hint = shared ? '；共享目录仍有同名项' : '';
-    return { kind: 'on', action: 'disable', label: `${how}部署 · 点击停用${hint}`, actual };
+    return { kind: 'on', action: 'disable', label: `${how} · 点击停用${hint}`, actual };
   }
   if (s.enabled.includes(a.id))
     return {

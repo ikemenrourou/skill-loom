@@ -210,6 +210,7 @@ fn dispatch_at(req: Request, home: &Path) -> Result<Value> {
         }
         "check-updates" => manage::upstream::check(&st, &snapshot, &req),
         "update" => manage::upstream::run(&st, &snapshot, &req),
+        "resync" | "remove" => manage::run(&st, &snapshot, &req),
         "pack-save" | "pack-delete" => packs::change(&st, &snapshot, &req),
         "enable" | "disable" | "sync" | "import" | "install" | "autofollow" | "pack-on"
         | "pack-off" => manage::run(&st, &snapshot, &req),

@@ -371,7 +371,9 @@
   margin: 6px 0 20px;
 }
 .upstream .warning,
-.summary.warning {
+.summary.warning,
+.btn.danger,
+.action-menu .danger {
   color: var(--warning);
 }
 .upstream .banner,

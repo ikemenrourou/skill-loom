@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FolderOpen, Monitor, Moon, Sun, Terminal } from 'lucide-react';
+import { FolderOpen, Monitor, Moon, RefreshCw, Sun, Terminal } from 'lucide-react';
 import { api, methods, type Method, type Snapshot } from './api';
 import { PathLine } from './Controls';
 import { BackgroundPicker, type WallProps } from './Wallpaper';
@@ -19,9 +19,11 @@ export function Settings({
   setShowNames,
   avatars,
   setAvatars,
+  onResync,
 }: {
   data: Snapshot;
   refresh: () => void;
+  onResync: () => void;
   showNames: boolean;
   setShowNames: (on: boolean) => void;
   avatars: boolean;
@@ -124,6 +126,17 @@ export function Settings({
               {methods[data.ccsMode] ?? data.ccsMode}」。
             </p>
           </fieldset>
+          <div className="spread">
+            <h2>立即重新同步</h2>
+            <button className="btn" onClick={onResync}>
+              <RefreshCw size={15} />
+              立即重新同步
+            </button>
+          </div>
+          <p className="note">
+            按 CCS
+            开关和工具记录的受管位置，先预览再补齐缺失部署、移除已关闭的受管链接/副本、更新过期副本。外部同名文件和共享目录保持不动。
+          </p>
           <div className="spread">
             <h2>自动更新受管副本</h2>
             <button

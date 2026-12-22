@@ -372,6 +372,106 @@ fn upstream_detects_an_old_install_backs_up_and_preserves_edits() {
     );
 }
 #[test]
+fn identical_native_pi_copies_are_managed_and_can_be_toggled() {
+    let t = Lab::new();
+    let skill = document(&t.path(".cc-switch/skills/demo")).unwrap();
+    t.put(".pi/agent/skills/demo", &skill);
+    let snap = t.call(json!({"op":"list"})).unwrap();
+    let pi = snap["skills"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["managed"] == true)
+        .unwrap();
+    let loc = pi["locations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["agent"] == "pi")
+        .unwrap();
+    assert_eq!(loc["status"], "verified");
+    let res = t.apply(json!({"op":"disable","keys":["ccs:local:demo"],"agents":["pi"]}));
+    assert_eq!(res["done"], 1);
+    assert!(!t.path(".pi/agent/skills/demo").exists());
+    assert!(t.path(".cc-switch/skills/demo/SKILL.md").is_file());
+    t.put(".pi/agent/skills/demo", "different");
+    assert_eq!(
+        t.call(json!({"op":"enable","keys":["ccs:local:demo"],"agents":["pi"]}))
+            .unwrap()["items"][0]["skip"],
+        true
+    );
+    assert_eq!(
+        document(&t.path(".pi/agent/skills/demo")).unwrap(),
+        "different"
+    );
+}
+
+#[test]
+fn resync_restores_missing_managed_link_and_leaves_external_copies_alone() {
+    let t = Lab::new();
+    t.apply(json!({"op":"enable","keys":["ccs:local:demo"],"agents":["claude"]}));
+    let link = t.path(".claude/skills/demo");
+    assert!(points_to(&link, &t.path(".cc-switch/skills/demo")));
+    fs::remove_dir(&link).unwrap();
+    assert!(!link.exists());
+    let preview = t.call(json!({"op":"resync"})).unwrap();
+    assert!(
+        preview["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["agent"] == "claude" && i["op"] == "enable" && i["skip"] == false),
+        "{preview}"
+    );
+    let result = t.apply(json!({"op":"resync"}));
+    assert_eq!(result["done"], 1);
+    assert!(points_to(&link, &t.path(".cc-switch/skills/demo")));
+    t.put(".pi/agent/skills/demo", "user copy");
+    let again = t.call(json!({"op":"resync"})).unwrap();
+    assert_eq!(again["items"].as_array().unwrap().len(), 0);
+    assert_eq!(
+        document(&t.path(".pi/agent/skills/demo")).unwrap(),
+        "user copy"
+    );
+}
+
+#[test]
+fn remove_backs_up_library_and_managed_places_but_keeps_external() {
+    let t = Lab::new();
+    t.apply(json!({"op":"enable","keys":["ccs:local:demo"],"agents":["claude","agy"]}));
+    t.put(".pi/agent/skills/demo", "external copy");
+    let preview = t
+        .call(json!({"op":"remove","keys":["ccs:local:demo"]}))
+        .unwrap();
+    assert!(
+        preview["items"][0]["note"]
+            .as_str()
+            .unwrap()
+            .contains("备份")
+    );
+    let result = t.apply(json!({"op":"remove","keys":["ccs:local:demo"]}));
+    assert_eq!(result["done"], 1);
+    let backup = PathBuf::from(result["results"][0]["detail"]["backup"].as_str().unwrap());
+    assert!(backup.join("removed.json").is_file());
+    assert!(backup.join("library-demo/SKILL.md").is_file());
+    assert!(backup.join("copy-agy-demo/SKILL.md").is_file());
+    assert!(!t.path(".cc-switch/skills/demo").exists());
+    assert!(!t.path(".claude/skills/demo").exists());
+    assert!(!t.path(".gemini/config/skills/demo").exists());
+    assert_eq!(
+        document(&t.path(".pi/agent/skills/demo")).unwrap(),
+        "external copy"
+    );
+    assert_eq!(
+        t.cc()
+            .query_row("SELECT count(*) FROM skills", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    assert!(t.call(json!({"op":"remove","keys":["demo"]})).is_err());
+}
+
+#[test]
 fn incompatible_schema_is_readonly() {
     let t = Lab::new();
     t.cc().execute_batch("PRAGMA user_version=32").unwrap();

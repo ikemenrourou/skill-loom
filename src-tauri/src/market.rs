@@ -162,6 +162,7 @@ pub(crate) fn extract(bytes: &[u8], dir: &str, dest: &Path, exact: Option<&str>)
     ensure!(zip.len() <= 60000, "仓库文件太多");
     let mut prefixes = Vec::new();
     let mut root = None;
+    let mut candidates = Vec::new();
     for i in 0..zip.len() {
         let f = zip.by_index(i)?;
         if let Some(prefix) = f.name().strip_suffix("/SKILL.md") {
@@ -173,6 +174,27 @@ pub(crate) fn extract(bytes: &[u8], dir: &str, dest: &Path, exact: Option<&str>)
                 root = Some(prefix.to_owned())
             } else if prefix.rsplit('/').next() == Some(dir) {
                 prefixes.push(prefix.to_owned())
+            } else {
+                candidates.push(prefix.to_owned());
+            }
+        }
+    }
+    // skills.sh sometimes keys a skill by the frontmatter `name`, which can
+    // differ from its directory (for example vercel-react-best-practices lives
+    // in skills/react-best-practices). Fall back to a bounded frontmatter scan.
+    if prefixes.is_empty() && exact.is_none() && candidates.len() <= 4000 {
+        for prefix in &candidates {
+            let Ok(mut f) = zip.by_name(&format!("{prefix}/SKILL.md")) else {
+                continue;
+            };
+            let mut raw = String::new();
+            use std::io::Read as _;
+            if (&mut f).take(64 * 1024).read_to_string(&mut raw).is_err() {
+                continue;
+            }
+            let (name, _) = front(&raw);
+            if name.eq_ignore_ascii_case(dir) {
+                prefixes.push(prefix.clone());
             }
         }
     }

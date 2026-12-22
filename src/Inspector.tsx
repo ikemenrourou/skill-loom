@@ -8,6 +8,7 @@ import {
   Link2,
   PencilLine,
   Plus,
+  Trash2,
   X,
 } from 'lucide-react';
 import { agentName, api, readable, writable, type Action, type Doc, type Skill, type Snapshot } from './api';
@@ -314,6 +315,14 @@ export function Inspector({
         )}
         <h3>{s.managed ? '中央库路径' : '实际来源'}</h3>
         <PathLine value={s.path} />
+        {s.managed && (
+          <div className="external-actions">
+            <button className="btn danger" onClick={() => start({ op: 'remove', keys: [s.key] })}>
+              <Trash2 size={15} />
+              从技能库移除
+            </button>
+          </div>
+        )}
         {!!related.length && (
           <details>
             <summary>另有 {related.length} 个同名位置</summary>

@@ -17,6 +17,7 @@ const HELP: &str = r#"Skill Loom / skillsmgr
   packs | pack-save 包名 KEY... --agent pi,codex [--scope edit]
   pack-on 包名 | pack-off 包名 | pack-delete 包名
   import KEY...
+  remove KEY...   移除受管技能（先备份，不碰外部文件），追加 --apply 才执行
   enable KEY... --agent claude,codex,pi [--mode auto|symlink|copy]
   disable KEY... --agent pi
   sync [KEY...] [--agent agy]
@@ -24,7 +25,7 @@ const HELP: &str = r#"Skill Loom / skillsmgr
   update KEY...   预览上游更新，追加 --apply <token> 才替换
   settings [--mode auto|symlink|copy] [--autosync true|false]
   request    从标准输入读一条完整 JSON 请求
-安装、导入、部署、停用及同步默认仅预览；加 --apply <预览返回的 token> 才会执行。
+安装、导入、部署、停用、删除及同步默认仅预览；加 --apply <预览返回的 token> 才会执行。
 "#;
 fn stdin() -> Result<String> {
     let mut s = String::new();

@@ -292,7 +292,7 @@ pub fn scan(st: &Store) -> Result<Snapshot> {
                     if a.db() && !expected {
                         s.issues.push(format!("{} 有链接，但 CCS 开关已关", a.name));
                     }
-                } else if !is_link && (expected || known.is_some()) {
+                } else if !is_link && (expected || known.is_some() || a.kind == "direct") {
                     let current = tree(&path, None, false).ok();
                     let source = if s.available {
                         tree(&s.path, None, false).ok()
@@ -324,12 +324,21 @@ pub fn scan(st: &Store) -> Result<Snapshot> {
                             "broken" => s.issues.push(format!("{} 的源目录不可用", a.name)),
                             _ => (),
                         }
-                    } else if expected && current.is_some() && source == current {
+                    } else if (expected || a.kind == "direct")
+                        && current.is_some()
+                        && source == current
+                    {
+                        // Pi/Omp have no desired-state flags: an identical native copy is
+                        // already active. Adopt it as verified so it can be toggled safely.
+                        // Differing external folders stay locked and are never overwritten.
                         attach = true;
                         loc.status = "verified".into();
+                        if a.kind == "direct" && !s.enabled.contains(&a.id) {
+                            s.enabled.push(a.id.clone());
+                        }
                     }
                     if attach {
-                        loc.mode = "copy".into()
+                        loc.mode = "copy".into();
                     }
                 }
                 if attach {

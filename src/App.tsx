@@ -23,6 +23,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Square,
+  Trash2,
   TriangleAlert,
   LockKeyhole,
   Link2,
@@ -494,6 +495,7 @@ function App() {
                   notify={notify}
                   wall={wall}
                   setWall={setWall}
+                  onResync={() => start({ op: 'resync', keys: [] })}
                   showNames={showNames}
                   setShowNames={(on) => {
                     setShowNames(on);
@@ -780,6 +782,13 @@ function App() {
                               批量停用
                             </button>
                             <button
+                              className="btn danger"
+                              onClick={() => start({ op: 'remove', keys: chosen })}
+                            >
+                              <Trash2 size={15} />
+                              移除所选
+                            </button>
+                            <button
                               className="btn primary"
                               onClick={() => start({ op: 'enable', keys: chosen })}
                             >
@@ -899,6 +908,16 @@ function App() {
                         >
                           <Boxes size={16} />
                           存为组合包
+                        </button>
+                        <button
+                          className="danger"
+                          onClick={() => {
+                            start({ op: 'remove', keys: [menu.key] });
+                            setMenu(undefined);
+                          }}
+                        >
+                          <Trash2 size={16} />
+                          从技能库移除
                         </button>
                         <button
                           onClick={() => {
