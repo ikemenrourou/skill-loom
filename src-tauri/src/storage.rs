@@ -360,6 +360,10 @@ impl Store {
            CREATE TABLE IF NOT EXISTS github_cache (key TEXT PRIMARY KEY, fetched INTEGER NOT NULL, content TEXT NOT NULL);
            CREATE TABLE IF NOT EXISTS skill_checks (skill TEXT PRIMARY KEY, source TEXT NOT NULL, result TEXT NOT NULL);
            CREATE TABLE IF NOT EXISTS prefs (key TEXT PRIMARY KEY,value TEXT);")?;
+        state.execute(
+            "DELETE FROM market_boards WHERE view IN ('trending','hot')",
+            [],
+        )?;
         let pref = |k: &str| {
             state
                 .query_row("SELECT value FROM prefs WHERE key=?", [k], |row| {

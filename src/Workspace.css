@@ -147,6 +147,35 @@
 .board-nav .icon-btn {
   margin-left: auto;
 }
+.board-nav .board-tools {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.board-nav .board-tools .icon-btn {
+  margin-left: 0;
+}
+.lang-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+.lang-btn:hover {
+  color: var(--accent);
+}
+.lang-btn[aria-pressed='true'] {
+  color: var(--ink);
+  border-color: var(--solid);
+}
 .board-meta {
   color: var(--muted);
   font-size: 0.89rem;

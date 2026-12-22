@@ -44,14 +44,46 @@ fn limit_items(mut value: Value, limit: Option<usize>) -> Value {
     value
 }
 fn dispatch_at(req: Request, home: &Path) -> Result<Value> {
+    let st = Store::open(home)?;
     if req.op == "search" {
         let mut items = market::search(&req.query)?;
+        let names = crate::inventory::market_names(&st.state).unwrap_or_default();
+        for hit in &mut items {
+            let key = format!("{}/{}", hit.source, hit.skill_id).to_lowercase();
+            if let Some(text) = names.get(&key) {
+                hit.name_zh = text.clone();
+            }
+        }
         if let Some(n) = req.limit {
             items.truncate(n);
         }
         return Ok(json!(items));
     }
-    let st = Store::open(home)?;
+    if req.op == "translate-market" {
+        ensure!(!req.text.trim().is_empty(), "译文不能为空");
+        let source = req.source.trim();
+        ensure!(
+            source.contains('/') && !source.contains(char::is_whitespace),
+            "请提供 owner/repo"
+        );
+        ensure!(
+            req.keys.len() == 1 && !req.keys[0].trim().is_empty(),
+            "请提供 skillId"
+        );
+        let skill_id = req.keys[0].trim();
+        let normalized = format!("{source}/{skill_id}").to_lowercase();
+        let digest = hash(&normalized);
+        st.state.execute(
+            "INSERT OR REPLACE INTO notes VALUES(?,?,?,?)",
+            params![
+                format!("market:{normalized}"),
+                "name",
+                digest,
+                req.text.trim()
+            ],
+        )?;
+        return Ok(json!({"ok":true}));
+    }
     if req.op == "board" {
         return Ok(limit_items(
             boards::board(&st.state, &req.scope, req.query == "refresh")?,
@@ -60,7 +92,7 @@ fn dispatch_at(req: Request, home: &Path) -> Result<Value> {
     }
     if matches!(
         req.op.as_str(),
-        "github-board" | "github-repo" | "github-skills"
+        "github-board" | "github-repo" | "github-skills" | "github-stars" | "translate-repo"
     ) {
         return Ok(limit_items(github::dispatch(&st, &req)?, req.limit));
     }

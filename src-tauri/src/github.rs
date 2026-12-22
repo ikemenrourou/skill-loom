@@ -2,12 +2,12 @@
 //! allows only 60 requests/hour, so all responses are cached and failures keep
 //! serving the last good data.
 use crate::market;
-use crate::storage::{Store, front, now};
+use crate::storage::{Store, front, hash, now};
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read};
 use std::time::Duration;
 use zip::ZipArchive;
@@ -176,6 +176,120 @@ fn cache_put(db: &Connection, key: &str, value: &Value) -> Result<()> {
     Ok(())
 }
 
+pub fn cached_stars(db: &Connection) -> Result<HashMap<String, u64>> {
+    let mut map = HashMap::new();
+    let mut q = db.prepare("SELECT key,content FROM github_cache WHERE key LIKE 'repo:%'")?;
+    let rows = q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    for row in rows {
+        let (key, raw) = row?;
+        if let Ok(value) = serde_json::from_str::<Value>(&raw)
+            && let Some(stars) = value.get("stars").and_then(Value::as_u64)
+        {
+            map.insert(
+                key.strip_prefix("repo:").unwrap_or(&key).to_lowercase(),
+                stars,
+            );
+        }
+    }
+    Ok(map)
+}
+fn repo_desc_zh(db: &Connection, source: &str, description: &str) -> Result<Option<String>> {
+    if description.trim().is_empty() {
+        return Ok(None);
+    }
+    let key = format!("repo-desc:{}", source.to_lowercase());
+    Ok(db
+        .query_row(
+            "SELECT text FROM notes WHERE key=? AND field='description' AND digest=?",
+            params![key, hash(description)],
+            |r| r.get::<_, String>(0),
+        )
+        .optional()?)
+}
+fn enrich_repo(db: &Connection, value: &mut Value) -> Result<()> {
+    let Some(obj) = value.as_object_mut() else {
+        return Ok(());
+    };
+    let source = obj
+        .get("source")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let description = obj
+        .get("description")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    if let Some(text) = repo_desc_zh(db, &source, &description)? {
+        obj.insert("descriptionZh".into(), json!(text));
+    } else {
+        obj.remove("descriptionZh");
+    }
+    Ok(())
+}
+fn enrich_repos(db: &Connection, value: &mut Value) -> Result<()> {
+    if let Some(items) = value.as_array_mut() {
+        for item in items {
+            enrich_repo(db, item)?;
+        }
+    }
+    Ok(())
+}
+fn seed_repo_cache(db: &Connection, value: &Value) -> Result<()> {
+    if let Some(items) = value.as_array() {
+        for item in items {
+            let Some(source) = item.get("source").and_then(Value::as_str) else {
+                continue;
+            };
+            let key = format!("repo:{}", source.to_lowercase());
+            if cache_get(db, &key)?.is_none() {
+                cache_put(db, &key, item)?;
+            }
+        }
+    }
+    Ok(())
+}
+pub fn stars(st: &Store, sources: &[String], force: bool) -> Result<Value> {
+    let mut seen = HashSet::new();
+    let mut checked = 0;
+    let mut errors = Vec::new();
+    for source in sources {
+        let source = source.trim();
+        if !seen.insert(source.to_lowercase()) {
+            continue;
+        }
+        if checked >= 60 {
+            errors.push("一次最多查询 60 个仓库".into());
+            break;
+        }
+        checked += 1;
+        if let Err(e) = repo(st, source, force) {
+            errors.push(format!("{source}: {e:#}"));
+        }
+    }
+    Ok(json!({"checked": checked, "errors": errors}))
+}
+pub fn translate_repo(st: &Store, source: &str, text: &str) -> Result<Value> {
+    let source = source.trim();
+    ensure!(!text.trim().is_empty(), "译文不能为空");
+    let info = repo(st, source, false)?;
+    let description = info
+        .get("description")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim();
+    ensure!(!description.is_empty(), "这个仓库没有简介，无法保存译文");
+    let key = format!("repo-desc:{}", source.to_lowercase());
+    let digest = hash(description);
+    st.state.execute(
+        "INSERT OR REPLACE INTO notes VALUES(?,?,?,?)",
+        params![key, "description", digest, text.trim()],
+    )?;
+    let mut out = info;
+    out["descriptionZh"] = json!(text.trim());
+    Ok(out)
+}
+
 fn fetch_discover() -> Result<(Vec<RepoInfo>, Vec<String>)> {
     let cutoff = format_date(now() - DISCOVER_DAYS * 86400);
     let queries = [
@@ -223,25 +337,35 @@ pub fn board(st: &Store, force: bool) -> Result<Value> {
         .is_some_and(|(at, _)| current - at < DISCOVER_TTL);
     if !force && cache_fresh {
         let (at, value) = cache.unwrap();
-        return Ok(json!({"items":value, "fetched":at, "cached":true}));
+        seed_repo_cache(&st.state, &value)?;
+        let mut out = value;
+        enrich_repos(&st.state, &mut out)?;
+        return Ok(json!({"items":out, "fetched":at, "cached":true}));
     }
     match fetch_discover() {
         Ok((repos, warnings)) => {
             let value = json!(repos);
+            seed_repo_cache(&st.state, &value)?;
             cache_put(&st.state, "discover:new", &value)?;
+            let mut out = value;
+            enrich_repos(&st.state, &mut out)?;
             Ok(json!({
-                "items": value,
+                "items": out,
                 "fetched": current,
                 "warning": (!warnings.is_empty()).then(|| warnings.join("；"))
             }))
         }
         Err(e) => match cache {
-            Some((at, value)) => Ok(json!({
-                "items": value,
-                "fetched": at,
-                "cached": true,
-                "warning": format!("{e:#}")
-            })),
+            Some((at, value)) => {
+                let mut out = value;
+                enrich_repos(&st.state, &mut out)?;
+                Ok(json!({
+                    "items": out,
+                    "fetched": at,
+                    "cached": true,
+                    "warning": format!("{e:#}")
+                }))
+            }
             None => Err(e),
         },
     }
@@ -257,7 +381,9 @@ pub fn repo(st: &Store, source: &str, force: bool) -> Result<Value> {
         && let Some((at, value)) = &cache
         && current - at < REPO_TTL
     {
-        return Ok(value.clone());
+        let mut out = value.clone();
+        enrich_repo(&st.state, &mut out)?;
+        return Ok(out);
     }
     let result = (|| -> Result<Value> {
         let url = format!("https://api.github.com/repos/{source}");
@@ -270,14 +396,19 @@ pub fn repo(st: &Store, source: &str, force: bool) -> Result<Value> {
         let value = api_json(r, 1024 * 1024)?;
         let item: SearchItem = serde_json::from_value(value)?;
         let info = info_from_item(item).context("GitHub 返回数据异常")?;
-        let out = json!(info);
-        cache_put(&st.state, &key, &out)?;
-        Ok(out)
+        let raw = json!(info);
+        cache_put(&st.state, &key, &raw)?;
+        Ok(raw)
     })();
     match result {
-        Ok(value) => Ok(value),
+        Ok(raw) => {
+            let mut out = raw;
+            enrich_repo(&st.state, &mut out)?;
+            Ok(out)
+        }
         Err(e) => match cache {
             Some((_, mut value)) => {
+                enrich_repo(&st.state, &mut value)?;
                 value["warning"] = json!(format!("{e:#}"));
                 Ok(value)
             }
@@ -333,6 +464,8 @@ pub fn dispatch(st: &Store, req: &crate::Request) -> Result<Value> {
         "github-board" => board(st, req.query == "refresh"),
         "github-repo" => repo(st, &req.source, req.query == "refresh"),
         "github-skills" => repo_skills(&req.source),
+        "github-stars" => stars(st, &req.keys, req.query == "refresh"),
+        "translate-repo" => translate_repo(st, &req.source, &req.text),
         _ => bail!("未知 GitHub 操作"),
     }
 }

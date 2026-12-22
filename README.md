@@ -14,7 +14,7 @@
 
 ## 下载
 
-- 桌面应用：发布页下载 `Skill-Loom-v0.3.5-windows-x64.zip`，解压后运行 `skill-loom.exe`。
+- 桌面应用：发布页下载 `Skill-Loom-v0.3.6-windows-x64.zip`，解压后运行 `skill-loom.exe`。
 - 命令行 / Agent 入口：同一压缩包中的 `skillsmgr.exe`。
 
 ## 它能做什么

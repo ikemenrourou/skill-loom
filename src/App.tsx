@@ -287,13 +287,20 @@ function App() {
     let diff = 0;
     if (sort === 'name' || sort === 'source') diff = collator.compare(a[sort], b[sort]);
     else if (sort === 'locations') diff = deploymentCount(a) - deploymentCount(b);
-    else if (sort === 'marketInstalls' || sort === 'recentHeat' || sort === 'deployed') {
+    else if (
+      sort === 'marketInstalls' ||
+      sort === 'recentHeat' ||
+      sort === 'githubStars' ||
+      sort === 'deployed'
+    ) {
       const get = (s: Skill) =>
         sort === 'marketInstalls'
           ? s.marketInstalls
-          : sort === 'recentHeat'
-            ? s.recentInstalls
-            : deployment(s, agent)?.deployed || null;
+          : sort === 'githubStars'
+            ? s.githubStars
+            : sort === 'recentHeat'
+              ? s.recentInstalls
+              : deployment(s, agent)?.deployed || null;
       const va = get(a),
         vb = get(b);
       if ((va == null) !== (vb == null)) return va == null ? 1 : -1;
@@ -314,6 +321,24 @@ function App() {
       api({ op: 'board', scope: 'all' })
         .then(() => load(true))
         .catch((e) => notify('无法刷新市场安装量：' + String(e)))
+        .finally(() => setMarketLoading(false));
+    }
+    if (s === 'githubStars' && !marketLoading) {
+      const sources = Array.from(
+        new Set(
+          skills
+            .filter((x) => x.managed && x.githubOwner && x.source.includes('/'))
+            .map((x) => x.source),
+        ),
+      );
+      if (!sources.length) return;
+      setMarketLoading(true);
+      api<{ checked: number; errors: string[] }>({ op: 'github-stars', keys: sources })
+        .then((r) => {
+          if (r.errors?.length) notify('部分仓库暂时无法读取 GitHub Star：' + r.errors[0]);
+          return load(true);
+        })
+        .catch((e) => notify('无法读取 GitHub Star：' + String(e)))
         .finally(() => setMarketLoading(false));
     }
   };
@@ -726,17 +751,22 @@ function App() {
                         {w}
                       </div>
                     ))}
-                  {library && (sort === 'marketInstalls' || sort === 'recentHeat') && (
-                    <p className="explanation">
-                      {sort === 'recentHeat'
-                        ? marketLoading
-                          ? '正在读取 skills.sh 近期数据…'
-                          : '按 skills.sh 最近 4 周新增安装量排序。不在总榜内的来源技能或本地导入显示 —，不计为零。'
-                        : marketLoading || countsLoading
-                          ? '正在读取 skills.sh 安装量…'
-                          : '按 skills.sh 安装量排序。本地导入显示「本地」，有来源但搜索暂时查不到显示「未查到」，不计为零。'}
-                    </p>
-                  )}
+                  {library &&
+                    (sort === 'marketInstalls' || sort === 'recentHeat' || sort === 'githubStars') && (
+                      <p className="explanation">
+                        {sort === 'recentHeat'
+                          ? marketLoading
+                            ? '正在读取 skills.sh 近期数据…'
+                            : '按 skills.sh 最近 4 周新增安装量排序。不在总榜内的来源技能或本地导入显示 —，不计为零。'
+                          : sort === 'githubStars'
+                            ? marketLoading
+                              ? '正在读取 GitHub Star…'
+                              : '按来源仓库的 GitHub Star 排序（仓库级累计值，不代表最近热度）；非 GitHub 来源或读取失败显示 —。'
+                            : marketLoading || countsLoading
+                              ? '正在读取 skills.sh 安装量…'
+                              : '按 skills.sh 安装量排序。本地导入显示「本地」，有来源但搜索暂时查不到显示「未查到」，不计为零。'}
+                      </p>
+                    )}
                   {library && sort === 'deployed' && (
                     <p className="explanation">
                       {agent ? '当前应用' : '各应用中最近一次'}独立部署的时间。≈

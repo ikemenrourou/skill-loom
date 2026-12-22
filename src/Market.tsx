@@ -6,6 +6,7 @@ import {
   CircleAlert,
   Download,
   ExternalLink,
+  Languages,
   LoaderCircle,
   RefreshCw,
   Search,
@@ -19,8 +20,6 @@ const views = {
   weeks: '近期热门',
   rising: '飙升榜',
   github: 'GitHub 新星',
-  trending: '24 小时趋势',
-  hot: '小时热度',
   repos: '热门仓库',
   all: '总安装榜',
 };
@@ -46,6 +45,7 @@ type GhRepo = {
   topics: string[];
   velocity: number;
   ageDays: number;
+  descriptionZh?: string;
   warning?: string;
 };
 type GhBoard = { items: GhRepo[]; fetched: number; cached?: boolean; warning?: string };
@@ -100,6 +100,22 @@ export function Market({
   const [ghSkills, setGhSkills] = useState<GhSkill[]>();
   const [ghBusy, setGhBusy] = useState(false);
   const [ghError, setGhError] = useState('');
+  const [zh, setZh] = useState(() => {
+    try {
+      return localStorage.getItem('market-zh') !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const toggleZh = () => {
+    const next = !zh;
+    setZh(next);
+    try {
+      localStorage.setItem('market-zh', next ? 'on' : 'off');
+    } catch {
+      // preference is optional
+    }
+  };
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
@@ -184,8 +200,6 @@ export function Market({
     rising: '本周新增安装量相对前 4 周平均值的增幅；要求本周新增至少 1,000 次，同一仓库最多显示 2 项。',
     github:
       '近 180 天创建、带 skill 线索的 GitHub 仓库，按创建以来的平均 Star/天排序；点击仓库可查看其中的 SKILL.md 技能。不是 GitHub 官方 24 小时趋势。',
-    trending: 'skills.sh 最近 24 小时趋势，按官方顺序展示。',
-    hot: '最近一小时的安装量，以及与昨天同一小时相比的增量。',
     repos: '按最近 4 周新增安装量汇总仓库。只统计上榜项，不代表仓库全部技能。',
     all: '按历史累计安装量排列。',
   };
@@ -235,7 +249,19 @@ export function Market({
             {views[v]}
           </button>
         ))}
-        <SmallButton icon={RefreshCw} label="刷新榜单" busy={busy} onClick={retry} />
+        <div className="board-tools">
+          <button
+            type="button"
+            className="lang-btn"
+            aria-pressed={zh}
+            title={zh ? '当前显示中文译文，点击切换为原文' : '当前显示原文，点击切换为中文'}
+            onClick={toggleZh}
+          >
+            <Languages size={15} aria-hidden />
+            {zh ? '中文' : '原文'}
+          </button>
+          <SmallButton icon={RefreshCw} label="刷新榜单" busy={busy} onClick={retry} />
+        </div>
       </div>
       {term && (
         <div className="chips">
@@ -289,7 +315,9 @@ export function Market({
                       </small>
                     </div>
                   </div>
-                  <p>{g.description || '暂无说明'}</p>
+                  <p title={g.description}>
+                    {(zh && g.descriptionZh) || g.description || '暂无说明'}
+                  </p>
                   <div className="spread">
                     <span title={`GitHub Star ${g.stars.toLocaleString()}`}>★ {compact.format(g.stars)}</span>
                     <span title={`按创建 ${g.ageDays} 天计算的平均增长速度`}>
@@ -340,7 +368,7 @@ export function Market({
             <div className="ranking">
               {entries.slice(0, limit).map((h, i) => {
                 const installed = local(h);
-                const zh = label(h);
+                const zhName = label(h);
                 const gain =
                   h.growth != null
                     ? `${h.growth >= 0 ? '+' : ''}${Math.round(h.growth * 100)}%`
@@ -361,19 +389,13 @@ export function Market({
                     <Publisher owner={h.source.split('/')[0]} />
                     <div className="hit-title">
                       <strong>{h.name}</strong>
-                      {zh && <span className="zh-name">{zh}</span>}
+                      {zh && zhName && <span className="zh-name">{zhName}</span>}
                       <small>{h.source}</small>
                     </div>
                     <span className="installs" title={installTitle}>
                       <Download size={14} />
                       {shown.toLocaleString()}
                       {!term && view === 'rising' && gain && <small className="gain">{gain}</small>}
-                      {!term && view === 'hot' && h.change != null && (
-                        <small>
-                          {h.change >= 0 ? '+' : ''}
-                          {h.change}
-                        </small>
-                      )}
                       {!term && <Spark weeks={h.weekly} />}
                     </span>
                     {installed ? (
@@ -437,7 +459,7 @@ export function Market({
                   />
                   <div>
                     {h.name}
-                    {label(h) && <small className="zh-name">{label(h)}</small>}
+                    {zh && label(h) && <small className="zh-name">{label(h)}</small>}
                   </div>
                   <small>
                     {existing
@@ -475,7 +497,9 @@ export function Market({
             </div>
             <p className="note">
               创建 {fmtDate(ghRepo.created)} · 最近推送 {fmtDate(ghRepo.pushed)}
-              {ghRepo.description ? ` · ${ghRepo.description}` : ''}
+              {ghRepo.description
+                ? ` · ${(zh && ghRepo.descriptionZh) || ghRepo.description}`
+                : ''}
             </p>
             {ghRepo.warning && <p className="banner">{ghRepo.warning}</p>}
             {ghBusy ? (

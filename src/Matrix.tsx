@@ -38,6 +38,7 @@ export const sortTitles = {
   installed: '安装时间',
   deployed: '部署时间',
   recentHeat: '近期热度',
+  githubStars: 'GitHub Star',
   marketInstalls: '市场安装量',
   updated: '更新时间',
   translation: '翻译状态',
@@ -472,6 +473,14 @@ export function Matrix({
                                 : s.source === '本地导入'
                                   ? '本地导入，没有市场来源'
                                   : '不属于 skills.sh 市场来源')
+                          : metric === 'githubStars'
+                          ? (s.githubStars != null
+                              ? `来源仓库 GitHub Star ${s.githubStars.toLocaleString()}（仓库级累计值，不代表最近热度）`
+                              : s.githubOwner
+                                ? '尚未读取该仓库的 GitHub Star'
+                                : s.source === '本地导入'
+                                  ? '本地导入，没有市场来源'
+                                  : '不属于 GitHub 来源')
                           : metric === 'marketInstalls'
                           ? (s.marketInstalls != null
                               ? `skills.sh 安装量 ${s.marketInstalls.toLocaleString()}`
@@ -493,6 +502,14 @@ export function Matrix({
                       {metric === 'recentHeat'
                         ? (s.recentInstalls?.toLocaleString() ??
                           (s.githubOwner ? '未上榜' : s.source === '本地导入' ? '本地' : '—'))
+                        : metric === 'githubStars'
+                        ? (s.githubStars != null
+                            ? `★ ${s.githubStars.toLocaleString()}`
+                            : s.githubOwner
+                              ? '未查到'
+                              : s.source === '本地导入'
+                                ? '本地'
+                                : '—')
                         : metric === 'marketInstalls'
                         ? (s.marketInstalls?.toLocaleString() ??
                           (s.githubOwner ? '未查到' : s.source === '本地导入' ? '本地' : '—'))

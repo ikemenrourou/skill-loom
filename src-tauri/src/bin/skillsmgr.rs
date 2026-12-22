@@ -12,10 +12,13 @@ const HELP: &str = r#"Skill Loom / skillsmgr
   translate KEY --field body --digest bodyDigest --text 译文    （--text - 从标准输入读）
   ignore KEY... [--scope source] | restore KEY...
   search 关键词
-  board [--scope all|weeks|rising|trending|hot]   热门榜单
+  board [--scope all|weeks|rising]   热门榜单
   github-board      GitHub 新星：近 180 天创建的 skill 仓库（按 Star/天）
   github-repo owner/repo       查询仓库 Star、维护状态
   github-skills owner/repo     列出仓库里的 SKILL.md 技能
+  github-stars owner/repo...   补查并缓存仓库 Star（供列表按 Star 排序）
+  translate-market owner/repo skillId --text 中文名   翻译市场技能名
+  translate-repo owner/repo --text 中文简介            翻译 GitHub 仓库简介
   install owner/repo skill-id...
   packs | pack-save 包名 KEY... --agent pi,codex [--scope edit]
   pack-on 包名 | pack-off 包名 | pack-delete 包名
@@ -84,6 +87,8 @@ fn run() -> Result<i32> {
             _ if (r.op == "install"
                 || r.op == "github-repo"
                 || r.op == "github-skills"
+                || r.op == "translate-market"
+                || r.op == "translate-repo"
                 || r.op.starts_with("pack-"))
                 && r.source.is_empty() =>
             {

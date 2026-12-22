@@ -36,6 +36,7 @@ export type Skill = {
   archive: boolean;
   installed: number;
   marketInstalls: number | null;
+  githubStars: number | null;
   recentInstalls: number | null;
   recentGrowth: number | null;
   check: UpstreamCheck | null;

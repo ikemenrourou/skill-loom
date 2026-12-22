@@ -84,8 +84,6 @@ const RISING_MIN_WEEKLY: u64 = 1000;
 pub fn board(db: &Connection, scope: &str, force: bool) -> Result<Value> {
     let path = match scope {
         "" | "repos" | "all" | "weeks" | "rising" => "",
-        "trending" => "trending",
-        "hot" => "hot",
         _ => bail!("不支持的榜单"),
     };
     let mut data = cached(db, path)?;
@@ -140,6 +138,7 @@ pub fn board(db: &Connection, scope: &str, force: bool) -> Result<Value> {
         });
     }
     let names = crate::inventory::name_catalog()?;
+    let market_names = crate::inventory::market_names(db).unwrap_or_default();
     let entries: Vec<_> = items
         .iter()
         .map(|r| {
@@ -150,11 +149,14 @@ pub fn board(db: &Connection, scope: &str, force: bool) -> Result<Value> {
                 .weekly_installs
                 .as_ref()
                 .map(|w| w[w.len().saturating_sub(8)..].to_vec());
+            let key = format!("{}/{}", r.source, r.skill_id).to_lowercase();
             json!({
                 "source": r.source,
                 "skillId": r.skill_id,
                 "name": r.name,
-                "nameZh": names.get(&r.name.to_lowercase()),
+                "nameZh": market_names
+                    .get(&key)
+                    .or_else(|| names.get(&r.name.to_lowercase())),
                 "installs": if scope == "weeks" { recent4.unwrap_or(0) } else { r.installs },
                 "recent4": recent4,
                 "lastWeek": last_week,

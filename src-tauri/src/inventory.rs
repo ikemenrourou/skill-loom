@@ -44,6 +44,7 @@ pub struct Skill {
     pub available: bool,
     pub installed: i64,
     pub market_installs: Option<u64>,
+    pub github_stars: Option<u64>,
     pub recent_installs: Option<u64>,
     pub recent_growth: Option<f64>,
     pub check: Option<crate::manage::upstream::Check>,
@@ -186,6 +187,21 @@ pub fn translation(st: &Store, key: &str, field: &str, digest: &str) -> Result<O
 // invalidate the short name, and a custom name belongs to one installation.
 pub fn name_catalog() -> Result<HashMap<String, String>> {
     Ok(serde_json::from_str(include_str!("zh-names.json"))?)
+}
+/// Human/AI supplied Chinese short names for marketplace entries that are not
+/// installed yet. Keys are lowercase "owner/repo/skillId".
+pub fn market_names(db: &rusqlite::Connection) -> Result<HashMap<String, String>> {
+    let mut map = HashMap::new();
+    let mut q =
+        db.prepare("SELECT key,text FROM notes WHERE field='name' AND key LIKE 'market:%'")?;
+    let rows = q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    for row in rows {
+        let (key, text) = row?;
+        if let Some(k) = key.strip_prefix("market:") {
+            map.insert(k.to_lowercase(), text);
+        }
+    }
+    Ok(map)
 }
 
 pub fn scan(st: &Store) -> Result<Snapshot> {
@@ -414,6 +430,7 @@ pub fn scan(st: &Store) -> Result<Snapshot> {
     let names = name_catalog()?;
     let totals = crate::boards::totals(&st.state).unwrap_or_default();
     let counts = crate::boards::cached_counts(&st.state).unwrap_or_default();
+    let repo_stars = crate::github::cached_stars(&st.state).unwrap_or_default();
     let recent_stats = crate::boards::recent_stats(&st.state).unwrap_or_default();
     for s in &mut skills {
         for id in &s.enabled {
@@ -435,6 +452,7 @@ pub fn scan(st: &Store) -> Result<Snapshot> {
                 .get(&key)
                 .copied()
                 .or_else(|| counts.get(&key).copied().flatten());
+            s.github_stars = repo_stars.get(&s.source.to_lowercase()).copied();
             if let Some((recent, growth)) = recent_stats.get(&key).copied() {
                 s.recent_installs = recent;
                 s.recent_growth = growth;
