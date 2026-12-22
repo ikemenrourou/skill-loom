@@ -124,8 +124,9 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  min-height: 36px;
-  padding: 0 2px;
+  min-height: 32px;
+  padding: 0 5px;
+  border-radius: 8px;
   cursor: pointer;
   color: inherit;
   font-size: 0.92rem;
@@ -133,6 +134,7 @@
 }
 .metric-pick:hover {
   color: var(--ink);
+  background: var(--hover);
 }
 .metric-pick select {
   position: absolute;
@@ -150,10 +152,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--ink);
+  color: var(--muted);
   border-radius: 8px;
 }
-.metric-head .metric-dir:hover {
+.metric-head .metric-dir:hover,
+.metric-head .metric-dir.active {
+  color: var(--ink);
   background: var(--hover);
 }
 .matrix thead button:hover,

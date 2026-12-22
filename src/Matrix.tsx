@@ -2,6 +2,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
   Check,
   ChevronDown,
   ChevronUp,
@@ -219,10 +220,10 @@ type Props = {
   toggle: (s: Skill, a: Agent, slot: Slot) => void;
   sort: Sort;
   dir: number;
+  primary: Metric;
   secondary: Metric;
   sortBy: (key: Sort) => void;
   chooseMetric: (slot: 'primary' | 'secondary', metric: Metric) => void;
-  toggleDir: () => void;
   source: (s: Skill) => void;
   menu: (s: Skill) => void;
   empty: ReactNode;
@@ -244,10 +245,10 @@ export function Matrix({
   toggle,
   sort,
   dir,
+  primary,
   secondary,
   sortBy,
   chooseMetric,
-  toggleDir,
   source,
   menu,
   empty,
@@ -281,7 +282,6 @@ export function Matrix({
     </th>
   );
   const colIds = new Set(columns.map((c) => c.id));
-  const metric = (sort === 'name' ? 'installed' : sort) as Metric;
   const metricOptions = (Object.entries(sortTitles) as [Sort, string][]).filter(
     ([id]) => id !== 'name',
   ) as [Metric, string][];
@@ -351,6 +351,57 @@ export function Matrix({
       };
     return { title: readable(value), content: stamp };
   };
+  const metricHeader = (m: Metric, slot: 'primary' | 'secondary') => {
+    const active = sort === m;
+    const dirLabel = active
+      ? dir === 1
+        ? '当前升序，点击切降序'
+        : '当前降序，点击切升序'
+      : '按此列排序';
+    const selectLabel = slot === 'primary' ? '选择主指标（同时用于排序）' : '选择对照指标';
+    return (
+      <th
+        className="when"
+        scope="col"
+        aria-sort={active ? (dir === 1 ? 'ascending' : 'descending') : undefined}
+      >
+        <div className="metric-head">
+          <label className="metric-pick" title={selectLabel}>
+            <span>{sortTitles[m]}</span>
+            <select
+              aria-label={selectLabel}
+              value={m}
+              onChange={(e) => chooseMetric(slot, e.target.value as Metric)}
+            >
+              {metricOptions.map(([id, label]) => (
+                <option key={id} value={id} disabled={slot === 'secondary' && id === primary}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            className={'metric-dir' + (active ? ' active' : '')}
+            title={dirLabel}
+            aria-label={dirLabel}
+            aria-pressed={active}
+            onClick={() => sortBy(m)}
+          >
+            {active ? (
+              dir === 1 ? (
+                <ArrowUp size={13} />
+              ) : (
+                <ArrowDown size={13} />
+              )
+            ) : (
+              <ArrowUpDown size={13} />
+            )}
+          </button>
+        </div>
+      </th>
+    );
+  };
   return (
     <div
       className={'table-area' + (scrolled ? ' scrolled' : '')}
@@ -415,62 +466,8 @@ export function Matrix({
             {header('name', issues ? '技能与检查结果' : '技能', 'info')}
             {library ? (
               <>
-                <th
-                  className="when"
-                  scope="col"
-                  aria-sort={sort === metric ? (dir === 1 ? 'ascending' : 'descending') : undefined}
-                >
-                  <div className="metric-head">
-                    <label className="metric-pick" title="选择排序指标">
-                      <span>{sortTitles[metric]}</span>
-                      <ChevronDown size={12} aria-hidden />
-                      <select
-                        aria-label="选择排序指标"
-                        value={metric}
-                        onChange={(e) => chooseMetric('primary', e.target.value as Metric)}
-                      >
-                        {metricOptions.map(([id, label]) => (
-                          <option key={id} value={id}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {sort === metric && (
-                      <button
-                        type="button"
-                        className="metric-dir"
-                        title={dir === 1 ? '当前升序，点击切降序' : '当前降序，点击切升序'}
-                        aria-label={dir === 1 ? '当前升序，点击切降序' : '当前降序，点击切升序'}
-                        onClick={toggleDir}
-                      >
-                        {dir === 1 ? <ArrowUp size={13} /> : <ArrowDown size={13} />}
-                      </button>
-                    )}
-                  </div>
-                </th>
-                <th className="when secondary-when" scope="col">
-                  <div className="metric-head">
-                    <label
-                      className="metric-pick"
-                      title="选择对照指标（仅显示，不参与排序）"
-                    >
-                      <span>{sortTitles[secondary]}</span>
-                      <ChevronDown size={12} aria-hidden />
-                      <select
-                        aria-label="选择对照指标"
-                        value={secondary}
-                        onChange={(e) => chooseMetric('secondary', e.target.value as Metric)}
-                      >
-                        {metricOptions.map(([id, label]) => (
-                          <option key={id} value={id} disabled={id === metric}>
-                            {label}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                </th>
+                {metricHeader(primary, 'primary')}
+                {metricHeader(secondary, 'secondary')}
                 {columns.map((a) => {
                   const count = data.skills.filter(
                     (s) => s.managed && s.locations.some((l) => l.agent === a.id && l.status !== 'broken'),
@@ -507,7 +504,7 @@ export function Matrix({
         <tbody>
           {rows.map((s, i) => {
             const picked = selected.includes(s.key);
-            const primaryInfo = metricInfo(s, metric);
+            const primaryInfo = metricInfo(s, primary);
             const secondaryInfo = metricInfo(s, secondary);
             const hidden = s.locations.filter((l) => !colIds.has(l.agent) && l.status !== 'broken');
             const description = issues
@@ -594,7 +591,7 @@ export function Matrix({
                     <td className="when" title={primaryInfo.title}>
                       {primaryInfo.content}
                     </td>
-                    <td className="when secondary-when" title={secondaryInfo.title}>
+                    <td className="when" title={secondaryInfo.title}>
                       {secondaryInfo.content}
                     </td>
                     {!s.available && columns.length ? (

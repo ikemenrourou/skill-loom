@@ -89,6 +89,30 @@ function preference(key: string) {
     return null;
   }
 }
+function loadLibrarySort() {
+  const isMetric = (v: string | null): v is Metric =>
+    !!v && v in sortTitles && (v as Sort) !== 'name';
+  const savedSort = preference('library-sort') as Sort | null;
+  const primary: Metric = isMetric(preference('library-primary'))
+    ? (preference('library-primary') as Metric)
+    : isMetric(savedSort)
+      ? (savedSort as Metric)
+      : 'installed';
+  let secondary: Metric = isMetric(preference('library-secondary'))
+    ? (preference('library-secondary') as Metric)
+    : primary === 'githubStars'
+      ? 'marketInstalls'
+      : 'githubStars';
+  if (secondary === primary) secondary = primary === 'githubStars' ? 'marketInstalls' : 'githubStars';
+  const sort: Sort =
+    savedSort &&
+    savedSort in sortTitles &&
+    (savedSort === 'name' || savedSort === primary || savedSort === secondary)
+      ? savedSort
+      : primary;
+  const dir: -1 | 1 = preference('library-dir') === '1' ? 1 : -1;
+  return { primary, secondary, sort, dir };
+}
 const groups: Record<string, [string, string, (s: Skill) => boolean][]> = {
   library: [
     ['all', '全部技能', () => true],
@@ -118,15 +142,12 @@ function App() {
   const [agent, setAgent] = useState('');
   const [days, setDays] = useState('0');
   const [source, setSource] = useState('');
-  const [sort, setSort] = useState<Sort>(() => {
-    const saved = preference('library-sort') as Sort | null;
-    return saved && saved in sortTitles ? saved : 'installed';
-  });
-  const [dir, setDir] = useState<-1 | 1>(() => (preference('library-dir') === '1' ? 1 : -1));
-  const [secondary, setSecondary] = useState<Metric>(() => {
-    const saved = preference('library-secondary') as Metric | null;
-    return saved && saved in sortTitles ? saved : 'githubStars';
-  });
+  const initialSort = loadLibrarySort();
+  const [primary, setPrimary] = useState<Metric>(initialSort.primary);
+  const [secondary, setSecondary] = useState<Metric>(initialSort.secondary);
+  const [sort, setSort] = useState<Sort>(initialSort.sort);
+  const [dir, setDir] = useState<-1 | 1>(initialSort.dir);
+  const starsAsked = useRef(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [open, setOpen] = useState('');
   const [filters, setFilters] = useState(false);
@@ -203,6 +224,26 @@ function App() {
       });
   }, [data, load]);
   useEffect(() => {
+    if (!data || starsAsked.current) return;
+    if (primary !== 'githubStars' && secondary !== 'githubStars') return;
+    const sources = Array.from(
+      new Set(
+        data.skills
+          .filter((x) => x.managed && x.githubOwner && x.source.includes('/') && x.githubStars == null)
+          .map((x) => x.source),
+      ),
+    );
+    if (!sources.length) return;
+    starsAsked.current = true;
+    api<{ checked: number; errors: string[] }>({ op: 'github-stars', keys: sources })
+      .then((r) => {
+        if (r.errors?.length) notify('部分仓库无法读取 GitHub Star：' + r.errors[0]);
+        return load(true);
+      })
+      .catch(() => {})
+      .finally(() => {});
+  }, [data, primary, secondary, load, notify]);
+  useEffect(() => {
     if (!desktop) return;
     let running = false;
     async function scan() {
@@ -260,6 +301,8 @@ function App() {
   };
   const go = (p: Page, q = '') => {
     if (page === 'library') {
+      remember('library-primary', primary);
+      remember('library-secondary', secondary);
       remember('library-sort', sort);
       remember('library-dir', String(dir));
     }
@@ -271,9 +314,11 @@ function App() {
     setQuery(q);
     reset();
     if (p === 'library') {
-      const savedSort = preference('library-sort') as Sort | null;
-      setSort(savedSort && savedSort in sortTitles ? savedSort : 'installed');
-      setDir(preference('library-dir') === '1' ? 1 : -1);
+      const saved = loadLibrarySort();
+      setPrimary(saved.primary);
+      setSecondary(saved.secondary);
+      setSort(saved.sort);
+      setDir(saved.dir);
     } else {
       setSort('name');
       setDir(1);
@@ -366,12 +411,6 @@ function App() {
   };
   const sortBy = (s: Sort) => {
     const nextDir = s === sort ? (dir === 1 ? -1 : 1) : defaultDir(s);
-    if (s === 'name' && secondary === 'installed') {
-      const oldMetric = (sort === 'name' ? 'installed' : sort) as Metric;
-      const nextSecondary = oldMetric === 'installed' ? 'marketInstalls' : oldMetric;
-      setSecondary(nextSecondary);
-      remember('library-secondary', nextSecondary);
-    }
     setDir(nextDir);
     setSort(s);
     persistLibrarySort(s, nextDir);
@@ -383,22 +422,39 @@ function App() {
     if (library) remember('library-dir', String(next));
   };
   const chooseMetric = (slot: 'primary' | 'secondary', m: Metric) => {
-    const primary = (sort === 'name' ? 'installed' : sort) as Metric;
-    if (slot === 'secondary') {
-      if (m === primary) return;
-      setSecondary(m);
-      remember('library-secondary', m);
+    const current = slot === 'primary' ? primary : secondary;
+    if (m === current) return;
+    const other = slot === 'primary' ? secondary : primary;
+    if (m === other) {
+      if (slot === 'primary') {
+        setPrimary(other);
+        setSecondary(current);
+        remember('library-primary', other);
+        remember('library-secondary', current);
+      } else {
+        setSecondary(other);
+        setPrimary(current);
+        remember('library-secondary', other);
+        remember('library-primary', current);
+      }
       return;
     }
-    if (sort !== 'name' && m === primary) return;
-    const nextSecondary = m === secondary ? primary : secondary;
-    const nextDir = defaultDir(m);
-    setSort(m);
-    setDir(nextDir);
-    setSecondary(nextSecondary);
-    persistLibrarySort(m, nextDir);
-    if (nextSecondary !== secondary) remember('library-secondary', nextSecondary);
-    refreshSortData(m);
+    if (slot === 'primary') {
+      setPrimary(m);
+      remember('library-primary', m);
+    } else {
+      setSecondary(m);
+      remember('library-secondary', m);
+    }
+    if (sort === current) {
+      const nextDir = defaultDir(m);
+      setSort(m);
+      setDir(nextDir);
+      persistLibrarySort(m, nextDir);
+      refreshSortData(m);
+    } else if (m === 'githubStars' || m === 'marketInstalls' || m === 'recentHeat') {
+      refreshSortData(m);
+    }
   };
   const saveAsPack = (keys: string[]) =>
     setEditingPack({ name: '', skills: keys, agents: agent ? [agent] : [], claims: 0 });
@@ -864,10 +920,10 @@ function App() {
                       toggle={toggle}
                       sort={sort}
                       dir={dir}
+                      primary={primary}
                       secondary={secondary}
                       sortBy={sortBy}
                       chooseMetric={chooseMetric}
-                      toggleDir={toggleDir}
                       source={sourceFilter}
                       empty={empty}
                       menu={setMenu}
