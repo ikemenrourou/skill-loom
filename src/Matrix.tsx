@@ -37,6 +37,7 @@ export const sortTitles = {
   locations: '部署数量',
   installed: '安装时间',
   deployed: '部署时间',
+  recentHeat: '近期热度',
   marketInstalls: '市场安装量',
   updated: '更新时间',
   translation: '翻译状态',
@@ -460,7 +461,18 @@ export function Matrix({
                     <td
                       className="when"
                       title={
-                        metric === 'marketInstalls'
+                        metric === 'recentHeat'
+                          ? (s.recentInstalls != null
+                              ? `最近 4 周新增安装量 ${s.recentInstalls.toLocaleString()}` +
+                                (s.recentGrowth != null
+                                  ? `，本周较前 4 周平均 ${s.recentGrowth >= 0 ? '+' : ''}${Math.round(s.recentGrowth * 100)}%`
+                                  : '')
+                              : s.githubOwner
+                                ? '不在 skills.sh 总榜内，无法计算最近 4 周新增量'
+                                : s.source === '本地导入'
+                                  ? '本地导入，没有市场来源'
+                                  : '不属于 skills.sh 市场来源')
+                          : metric === 'marketInstalls'
                           ? (s.marketInstalls != null
                               ? `skills.sh 安装量 ${s.marketInstalls.toLocaleString()}`
                               : s.githubOwner
@@ -478,7 +490,10 @@ export function Matrix({
                                   readable(value)
                       }
                     >
-                      {metric === 'marketInstalls'
+                      {metric === 'recentHeat'
+                        ? (s.recentInstalls?.toLocaleString() ??
+                          (s.githubOwner ? '未上榜' : s.source === '本地导入' ? '本地' : '—'))
+                        : metric === 'marketInstalls'
                         ? (s.marketInstalls?.toLocaleString() ??
                           (s.githubOwner ? '未查到' : s.source === '本地导入' ? '本地' : '—'))
                         : metric === 'locations'

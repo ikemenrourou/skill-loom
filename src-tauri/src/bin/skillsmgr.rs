@@ -12,7 +12,7 @@ const HELP: &str = r#"Skill Loom / skillsmgr
   translate KEY --field body --digest bodyDigest --text 译文    （--text - 从标准输入读）
   ignore KEY... [--scope source] | restore KEY...
   search 关键词
-  board [--scope all|weeks|trending|hot]   热门榜单
+  board [--scope all|weeks|rising|trending|hot]   热门榜单
   install owner/repo skill-id...
   packs | pack-save 包名 KEY... --agent pi,codex [--scope edit]
   pack-on 包名 | pack-off 包名 | pack-delete 包名

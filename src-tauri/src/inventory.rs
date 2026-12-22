@@ -44,6 +44,8 @@ pub struct Skill {
     pub available: bool,
     pub installed: i64,
     pub market_installs: Option<u64>,
+    pub recent_installs: Option<u64>,
+    pub recent_growth: Option<f64>,
     pub check: Option<crate::manage::upstream::Check>,
     pub updated: i64,
     pub enabled: Vec<String>,
@@ -412,6 +414,7 @@ pub fn scan(st: &Store) -> Result<Snapshot> {
     let names = name_catalog()?;
     let totals = crate::boards::totals(&st.state).unwrap_or_default();
     let counts = crate::boards::cached_counts(&st.state).unwrap_or_default();
+    let recent_stats = crate::boards::recent_stats(&st.state).unwrap_or_default();
     for s in &mut skills {
         for id in &s.enabled {
             if !s.locations.iter().any(|l| &l.agent == id)
@@ -432,6 +435,10 @@ pub fn scan(st: &Store) -> Result<Snapshot> {
                 .get(&key)
                 .copied()
                 .or_else(|| counts.get(&key).copied().flatten());
+            if let Some((recent, growth)) = recent_stats.get(&key).copied() {
+                s.recent_installs = recent;
+                s.recent_growth = growth;
+            }
         }
         s.name_digest = hash(&s.name);
         s.name_zh = translation(st, &s.key, "name", &s.name_digest)?

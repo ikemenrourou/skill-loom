@@ -287,9 +287,13 @@ function App() {
     let diff = 0;
     if (sort === 'name' || sort === 'source') diff = collator.compare(a[sort], b[sort]);
     else if (sort === 'locations') diff = deploymentCount(a) - deploymentCount(b);
-    else if (sort === 'marketInstalls' || sort === 'deployed') {
+    else if (sort === 'marketInstalls' || sort === 'recentHeat' || sort === 'deployed') {
       const get = (s: Skill) =>
-        sort === 'marketInstalls' ? s.marketInstalls : deployment(s, agent)?.deployed || null;
+        sort === 'marketInstalls'
+          ? s.marketInstalls
+          : sort === 'recentHeat'
+            ? s.recentInstalls
+            : deployment(s, agent)?.deployed || null;
       const va = get(a),
         vb = get(b);
       if ((va == null) !== (vb == null)) return va == null ? 1 : -1;
@@ -304,8 +308,8 @@ function App() {
   const sortBy = (s: Sort) => {
     setDir(s === sort ? (dir === 1 ? -1 : 1) : ['name', 'source', 'translation'].includes(s) ? 1 : -1);
     setSort(s);
-    if (s === 'marketInstalls' && !marketLoading) {
-      countsAsked.current.clear();
+    if ((s === 'marketInstalls' || s === 'recentHeat') && !marketLoading) {
+      if (s === 'marketInstalls') countsAsked.current.clear();
       setMarketLoading(true);
       api({ op: 'board', scope: 'all' })
         .then(() => load(true))
@@ -722,11 +726,15 @@ function App() {
                         {w}
                       </div>
                     ))}
-                  {library && sort === 'marketInstalls' && (
+                  {library && (sort === 'marketInstalls' || sort === 'recentHeat') && (
                     <p className="explanation">
-                      {marketLoading || countsLoading
-                        ? '正在读取 skills.sh 安装量…'
-                        : '按 skills.sh 安装量排序。本地导入显示「本地」，有来源但搜索暂时查不到显示「未查到」，不计为零。'}
+                      {sort === 'recentHeat'
+                        ? marketLoading
+                          ? '正在读取 skills.sh 近期数据…'
+                          : '按 skills.sh 最近 4 周新增安装量排序。不在总榜内的来源技能或本地导入显示 —，不计为零。'
+                        : marketLoading || countsLoading
+                          ? '正在读取 skills.sh 安装量…'
+                          : '按 skills.sh 安装量排序。本地导入显示「本地」，有来源但搜索暂时查不到显示「未查到」，不计为零。'}
                     </p>
                   )}
                   {library && sort === 'deployed' && (

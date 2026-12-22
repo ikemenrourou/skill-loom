@@ -256,6 +256,29 @@
   gap: 7px;
   margin-right: 14px;
 }
+.installs .gain {
+  color: var(--accent);
+  font-weight: 600;
+}
+.spark {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  width: 30px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.spark i {
+  flex: 1;
+  min-height: 2px;
+  border-radius: 1px;
+  background: var(--muted);
+  opacity: 0.35;
+}
+.spark i.last {
+  background: var(--accent);
+  opacity: 1;
+}
 .hit-title {
   overflow-wrap: anywhere;
   min-width: 0;

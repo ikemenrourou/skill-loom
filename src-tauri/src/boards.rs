@@ -68,9 +68,22 @@ fn recent(row: &Entry) -> Option<u64> {
         .iter()
         .try_fold(0u64, |a, &b| a.checked_add(b))
 }
+/// Growth of the most recent week compared with the average of the previous
+/// four weeks. Only meaningful when at least five weekly points are present.
+fn growth(row: &Entry) -> Option<f64> {
+    let weeks = row.weekly_installs.as_ref()?;
+    if weeks.len() < 5 {
+        return None;
+    }
+    let last = *weeks.last()? as f64;
+    let start = weeks.len() - 5;
+    let base = weeks[start..start + 4].iter().sum::<u64>() as f64 / 4.0;
+    (base > 0.0).then_some((last - base) / base)
+}
+const RISING_MIN_WEEKLY: u64 = 1000;
 pub fn board(db: &Connection, scope: &str, force: bool) -> Result<Value> {
     let path = match scope {
-        "" | "repos" | "all" | "weeks" => "",
+        "" | "repos" | "all" | "weeks" | "rising" => "",
         "trending" => "trending",
         "hot" => "hot",
         _ => bail!("不支持的榜单"),
@@ -101,9 +114,56 @@ pub fn board(db: &Connection, scope: &str, force: bool) -> Result<Value> {
         items.retain(|r| recent(r).is_some());
         items.sort_by_key(|r| std::cmp::Reverse(recent(r)));
         ensure!(!items.is_empty(), "来源暂无可汇总的四周数据");
+    } else if scope == "rising" {
+        items.retain(|r| {
+            r.weekly_installs
+                .as_ref()
+                .and_then(|w| w.last())
+                .is_some_and(|&last| last >= RISING_MIN_WEEKLY)
+                && growth(r).is_some_and(|g| g > 0.0)
+        });
+        items.sort_by(|a, b| {
+            growth(b)
+                .partial_cmp(&growth(a))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        // Keep one fast-growing repository from flooding the entire ranking.
+        let mut per_repo = HashMap::new();
+        items.retain(|r| {
+            let count = per_repo.entry(r.source.to_lowercase()).or_insert(0usize);
+            if *count >= 2 {
+                false
+            } else {
+                *count += 1;
+                true
+            }
+        });
     }
     let names = crate::inventory::name_catalog()?;
-    let entries:Vec<_>=items.iter().map(|r|json!({"source":r.source,"skillId":r.skill_id,"name":r.name,"nameZh":names.get(&r.name.to_lowercase()),"installs":if scope=="weeks"{recent(r).unwrap_or(0)}else{r.installs},"change":r.change})).collect();
+    let entries: Vec<_> = items
+        .iter()
+        .map(|r| {
+            let recent4 = recent(r);
+            let last_week = r.weekly_installs.as_ref().and_then(|w| w.last().copied());
+            let growth = growth(r);
+            let weekly = r
+                .weekly_installs
+                .as_ref()
+                .map(|w| w[w.len().saturating_sub(8)..].to_vec());
+            json!({
+                "source": r.source,
+                "skillId": r.skill_id,
+                "name": r.name,
+                "nameZh": names.get(&r.name.to_lowercase()),
+                "installs": if scope == "weeks" { recent4.unwrap_or(0) } else { r.installs },
+                "recent4": recent4,
+                "lastWeek": last_week,
+                "growth": growth,
+                "weekly": weekly,
+                "change": r.change
+            })
+        })
+        .collect();
     Ok(json!({"items":entries,"fetched":at,"warning":warning,"sample":sample}))
 }
 pub fn cached_counts(db: &Connection) -> Result<HashMap<String, Option<u64>>> {
@@ -192,6 +252,18 @@ pub fn resolve_counts(
     }
     Ok(json!({"checked":checked,"updated":updated,"errors":errors}))
 }
+pub fn recent_stats(db: &Connection) -> Result<HashMap<String, (Option<u64>, Option<f64>)>> {
+    let mut map = HashMap::new();
+    if let Some((_, items)) = cached(db, "")? {
+        for item in items {
+            map.insert(
+                format!("{}/{}", item.source, item.skill_id).to_lowercase(),
+                (recent(&item), growth(&item)),
+            );
+        }
+    }
+    Ok(map)
+}
 pub fn totals(db: &Connection) -> Result<HashMap<String, u64>> {
     let mut map = HashMap::new();
     if let Some((_, items)) = cached(db, "")? {
@@ -215,6 +287,18 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(recent(&rows[0]), Some(10));
         assert!(decode("Website down").is_err());
+        let entry = |weekly: Vec<u64>| Entry {
+            source: "acme/tools".into(),
+            skill_id: "x".into(),
+            name: "x".into(),
+            installs: 0,
+            weekly_installs: Some(weekly),
+            change: None,
+        };
+        assert_eq!(growth(&entry(vec![100, 100, 100, 100, 200])), Some(1.0));
+        assert_eq!(growth(&entry(vec![0, 0, 0, 0, 200])), None);
+        assert_eq!(growth(&entry(vec![100, 100, 100, 100])), None);
+        assert_eq!(recent(&entry(vec![1, 2, 3, 4, 5])), Some(14));
     }
     #[test]
     fn caches_hits_and_misses_for_install_counts() {

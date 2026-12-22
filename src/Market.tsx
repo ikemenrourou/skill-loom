@@ -16,17 +16,39 @@ import { Modal, SmallButton } from './Controls';
 import { Publisher } from './Identity';
 
 const views = {
-  repos: '热门仓库',
-  all: '总安装榜',
-  weeks: '近 4 周',
+  weeks: '近期热门',
+  rising: '飙升榜',
   trending: '24 小时趋势',
   hot: '小时热度',
+  repos: '热门仓库',
+  all: '总安装榜',
 };
 type View = keyof typeof views;
-type Row = Hit & { change?: number | null };
+type Row = Hit & {
+  change?: number | null;
+  recent4?: number | null;
+  lastWeek?: number | null;
+  growth?: number | null;
+  weekly?: number[] | null;
+};
 type Board = { items: Row[]; fetched: number; sample: number; warning?: string };
 type Repository = { source: string; skills: Row[]; count: number };
 const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 });
+function Spark({ weeks }: { weeks?: number[] | null }) {
+  if (!weeks?.length) return null;
+  const max = Math.max(...weeks, 1);
+  return (
+    <span className="spark" aria-hidden="true" title="最近 8 周安装量">
+      {weeks.map((v, i) => (
+        <i
+          key={i}
+          className={i === weeks.length - 1 ? 'last' : undefined}
+          style={{ height: `${Math.max(2, Math.round((v / max) * 100))}%` }}
+        />
+      ))}
+    </span>
+  );
+}
 function reposFor(items: Row[]) {
   const map = new Map<string, Repository>();
   for (const hit of items) {
@@ -50,7 +72,7 @@ export function Market({
 }) {
   const [query, setQuery] = useState('');
   const [term, setTerm] = useState('');
-  const [view, setView] = useState<View>('repos');
+  const [view, setView] = useState<View>('weeks');
   const [board, setBoard] = useState<Board>();
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(true);
@@ -67,12 +89,16 @@ export function Market({
     setBoard(undefined);
     const fetch = term
       ? api<Row[]>({ op: 'search', query: term }).then((items) => ({ items, fetched: 0, sample: items.length }))
-      : api<Board>({ op: 'board', scope: view, query: force ? 'refresh' : '' });
+      : api<Board>({
+          op: 'board',
+          scope: view === 'repos' ? 'weeks' : view,
+          query: force ? 'refresh' : '',
+        });
     fetch
       .then((result) => {
         if (!alive) return;
         setBoard(result);
-        if (!term && ['all', 'weeks', 'repos'].includes(view)) loaded();
+        if (!term && ['all', 'weeks', 'repos', 'rising'].includes(view)) loaded();
       })
       .catch((e) => {
         if (alive) setError(String(e));
@@ -106,11 +132,12 @@ export function Market({
   const valid = repo?.skills.filter((h) => !local(h)).map((h) => h.skillId) ?? [];
   const count = groups ? repos.length : entries.length;
   const descriptions = {
-    repos: `按总榜中同仓库技能的累计安装量之和排序。只统计上榜项，不代表仓库全部技能。`,
-    all: '按累计安装量排列。',
-    weeks: '取总榜中最近 4 个周数据点的安装量之和重新排序，不是精确的 30 天下载量。',
+    weeks: '按最近 4 个周数据点的安装量之和排序（约 4 周，不是精确的 30 天下载量）。',
+    rising: '本周新增安装量相对前 4 周平均值的增幅；要求本周新增至少 1,000 次，同一仓库最多显示 2 项。',
     trending: 'skills.sh 最近 24 小时趋势，按官方顺序展示。',
     hot: '最近一小时的安装量，以及与昨天同一小时相比的增量。',
+    repos: '按最近 4 周新增安装量汇总仓库。只统计上榜项，不代表仓库全部技能。',
+    all: '按历史累计安装量排列。',
   };
   const label = (hit: Row) => {
     const s = local(hit);
@@ -220,7 +247,7 @@ export function Market({
                       .join('、')}
                   </p>
                   <div className="spread">
-                    <span title={r.count.toLocaleString() + ' 次安装'}>
+                    <span title={'近 4 周新增安装 ' + r.count.toLocaleString() + ' 次'}>
                       <Download size={14} />
                       {compact.format(r.count)}
                     </span>
@@ -236,6 +263,20 @@ export function Market({
               {entries.slice(0, limit).map((h, i) => {
                 const installed = local(h);
                 const zh = label(h);
+                const gain =
+                  h.growth != null
+                    ? `${h.growth >= 0 ? '+' : ''}${Math.round(h.growth * 100)}%`
+                    : '';
+                const shown = !term && view === 'rising' ? (h.lastWeek ?? 0) : h.installs;
+                const installTitle = term
+                  ? '累计安装量'
+                  : view === 'weeks'
+                    ? '近 4 周新增安装量'
+                    : view === 'rising'
+                      ? `本周新增 ${shown.toLocaleString()} 次${gain ? `，较前 4 周平均 ${gain}` : ''}`
+                      : view === 'repos'
+                        ? '近 4 周新增安装量'
+                        : '历史累计安装量';
                 return (
                   <div className="rank-item" key={h.source + '/' + h.skillId}>
                     <span className="rank-no">{i + 1}</span>
@@ -245,15 +286,17 @@ export function Market({
                       {zh && <span className="zh-name">{zh}</span>}
                       <small>{h.source}</small>
                     </div>
-                    <span className="installs" title="安装量">
+                    <span className="installs" title={installTitle}>
                       <Download size={14} />
-                      {h.installs.toLocaleString()}
+                      {shown.toLocaleString()}
+                      {!term && view === 'rising' && gain && <small className="gain">{gain}</small>}
                       {!term && view === 'hot' && h.change != null && (
                         <small>
                           {h.change >= 0 ? '+' : ''}
                           {h.change}
                         </small>
                       )}
+                      {!term && <Spark weeks={h.weekly} />}
                     </span>
                     {installed ? (
                       <button className="btn" onClick={() => goLibrary(h.skillId)}>
